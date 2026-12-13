@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 全局基础配置：默认禁用 HTTP 明文传输，仅信任系统预置 CA 根证书 -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 域名白名单：仅放行同济大学官方域名 *.tongji.edu.cn 的 HTTP 明文通信（兼容老旧教务系统） -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">tongji.edu.cn</domain>
+    </domain-config>
+
+    <!-- 调试模式覆盖配置：仅在 Debug 构建包下信任用户安装的自定义 CA 证书（用于开发抓包调试） -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

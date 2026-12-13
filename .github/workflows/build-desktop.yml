@@ -1,0 +1,310 @@
+name: Build Desktop (Electron)
+
+# 桌面端三平台构建（2026-12-12）：Linux AppImage+rpm / Windows NSIS /
+# macOS dmg(arm64+x64)，未签名分发（提示文案见 docs/desktop-electron.md）。
+# 与 APK/IPA 对称：离线套件门禁、concurrency 防旧覆盖新、nightly 标记
+# gating（nightly-commit-desktop.txt，滞后/无法确认必构建补齐，仅产物
+# 已是当前 commit 才跳过；标签/手动/PR 永远构建）、产物校验和、
+# version.json 与 downloads 自托管部署（Secrets 缺失跳过）。
+# 标记由 publish job 在三平台产物全部上传后最后写入：标记存在即代表
+# 该 commit 的桌面产物已完整发布。
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Offline test suites
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run offline suites and vue-tsc
+        run: |
+          set -e
+          npx vue-tsc
+          for t in test:parser test:calendar test:catalog test:cas \
+                   test:log-redaction test:electron-bridge test:electron-wiring \
+                   test:node-http test:update test:credentials-backend \
+                   test:features test:look test:version-tools; do
+            echo "== npm run $t"
+            npm run -s "$t"
+          done
+
+  changes:
+    name: Decide whether desktop build is needed
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch nightly commit marker
+        id: marker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          MARKER=""
+          if gh release download nightly --pattern nightly-commit-desktop.txt \
+               --dir "$RUNNER_TEMP/nightly-marker" --clobber 2>/dev/null; then
+            MARKER="$(tr -d '[:space:]' < "$RUNNER_TEMP/nightly-marker/nightly-commit-desktop.txt")"
+          fi
+          echo "nightly 桌面标记 commit: ${MARKER:-（无）}"
+          echo "marker_commit=$MARKER" >> "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+          MARKER_COMMIT: ${{ steps.marker.outputs.marker_commit }}
+        run: node scripts/ci/decide-nightly-build.mjs
+
+  build:
+    name: Build desktop (${{ matrix.platform }})
+    needs: [test, changes]
+    if: needs.changes.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            builder-args: --linux AppImage rpm
+          - platform: windows
+            runner: windows-latest
+            builder-args: --win nsis
+          - platform: macos
+            runner: macos-latest
+            builder-args: --mac dmg --arm64 --x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Resolve version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BUILD_NUMBER="$((10000 + $(git rev-list --count HEAD)))"
+          COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            IS_TAG=true
+            UPDATE_CHANNEL=stable
+            if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+              echo "::error::标签 $GITHUB_REF_NAME 与 package.json version $VERSION 不一致，请先用 scripts/bump-version.mjs 递增版本。"
+              exit 1
+            fi
+          else
+            IS_TAG=false
+            UPDATE_CHANNEL=preview
+          fi
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "BUILD_NUMBER=$BUILD_NUMBER"
+            echo "COMMIT_TIME=$COMMIT_TIME"
+            echo "IS_TAG=$IS_TAG"
+            echo "UPDATE_CHANNEL=$UPDATE_CHANNEL"
+          } >> "$GITHUB_ENV"
+          echo "version=$VERSION build=$BUILD_NUMBER channel=$UPDATE_CHANNEL is_tag=$IS_TAG"
+
+      # rpm 目标需要系统 rpm 工具（AppImage 不需要）。
+      - name: Install rpm tooling (Linux)
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Build web assets and Electron main
+        shell: bash
+        env:
+          VITE_APP_BUILD_TYPE: release
+          VITE_APP_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          VITE_UPDATE_CHANNEL="$UPDATE_CHANNEL" npm run build
+          npm run electron:compile
+
+      - name: Package with electron-builder (unsigned)
+        shell: bash
+        run: npx electron-builder ${{ matrix.builder-args }} --publish never
+
+      # 产物固定名（nightly 链接稳定）；标签版带版本号。
+      - name: Prepare desktop artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build-desktop
+          ls -lh release/
+          prefix="TJLoader"
+          if [ "$IS_TAG" = "true" ]; then
+            prefix="TJLoader-$APP_VERSION"
+          fi
+          case "${{ matrix.platform }}" in
+            linux)
+              cp release/*.AppImage "build-desktop/${prefix}-linux-x86_64.AppImage"
+              cp release/*.rpm "build-desktop/${prefix}-linux-x86_64.rpm"
+              ;;
+            windows)
+              cp release/*.exe "build-desktop/${prefix}-windows-x64-setup.exe"
+              ;;
+            macos)
+              # artifactName 已强制带 arch；兜底处理无后缀的 arm64 dmg
+              # （builder skipDefaultArch 旧行为），避免 glob 无匹配整步失败。
+              arm64_dmg="$(ls release/*-arm64.dmg 2>/dev/null | head -1 || true)"
+              if [ -z "${arm64_dmg}" ]; then
+                arm64_dmg="$(ls release/*.dmg | grep -v -- '-x64\.dmg$' | head -1)"
+              fi
+              cp "${arm64_dmg}" "build-desktop/${prefix}-macos-arm64.dmg"
+              cp release/*-x64.dmg "build-desktop/${prefix}-macos-x64.dmg"
+              ;;
+          esac
+          ls -lh build-desktop/
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TJLoader-desktop-${{ matrix.platform }}
+          path: build-desktop/*
+          retention-days: 30
+
+  publish:
+    name: Publish desktop artifacts
+    needs: [build]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: TJLoader-desktop-*
+          path: build-desktop
+          merge-multiple: true
+
+      - name: Resolve version metadata
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            IS_TAG=true
+          else
+            IS_TAG=false
+          fi
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "COMMIT_TIME=$COMMIT_TIME"
+            echo "IS_TAG=$IS_TAG"
+          } >> "$GITHUB_ENV"
+          (cd build-desktop && sha256sum -- * > SHA256SUMS-desktop.txt)
+          ls -lh build-desktop/
+          cat build-desktop/SHA256SUMS-desktop.txt
+
+      - name: Publish Nightly Pre-Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --prerelease \
+              --title "TJLoader Nightly (Latest Main Build)" \
+              --notes "TJLoader 自动化构建版本 (Nightly)，commit $GITHUB_SHA" \
+              || gh release view nightly >/dev/null
+          fi
+          gh release upload nightly build-desktop/* --clobber
+          # 标记最后上传：三平台产物完整发布后才写。
+          printf '%s\n' "$GITHUB_SHA" > nightly-commit-desktop.txt
+          gh release upload nightly nightly-commit-desktop.txt --clobber
+
+      - name: Publish Tagged Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "TJLoader Release $GITHUB_REF_NAME" \
+              --generate-notes \
+              || gh release view "$GITHUB_REF_NAME" >/dev/null
+          fi
+          gh release upload "$GITHUB_REF_NAME" build-desktop/* --clobber
+
+      - name: Prepare self-hosted staging
+        run: |
+          set -euo pipefail
+          if [ "$IS_TAG" = "true" ]; then
+            mkdir -p "deploy-staging/downloads/$GITHUB_REF_NAME"
+            cp build-desktop/* "deploy-staging/downloads/$GITHUB_REF_NAME/"
+            node scripts/generate-version-json.mjs --channel stable \
+              --version "$APP_VERSION" \
+              --tag "$GITHUB_REF_NAME" \
+              --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --url "https://tjloader.uesugikou.uk/downloads/$GITHUB_REF_NAME/" \
+              --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" \
+              --out deploy-staging/version.json
+          else
+            mkdir -p deploy-staging/downloads/nightly
+            cp build-desktop/* deploy-staging/downloads/nightly/
+            cp nightly-commit-desktop.txt deploy-staging/downloads/nightly/
+            node scripts/generate-version-json.mjs --channel preview \
+              --commit "$GITHUB_SHA" \
+              --built-at "$COMMIT_TIME" \
+              --url "https://tjloader.uesugikou.uk/downloads/nightly/" \
+              --out deploy-staging/version.json
+          fi
+          cat deploy-staging/version.json
+
+      - name: Deploy to self-hosted site (optional)
+        uses: ./.github/actions/deploy-selfhosted
+        with:
+          staging-dir: deploy-staging
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          user: ${{ secrets.DEPLOY_USER }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

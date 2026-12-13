@@ -1,0 +1,322 @@
+name: Build unsigned IPA
+
+# 在 GitHub 的 macOS runner 上构建无签名 IPA（不需 Apple Developer 账号、不需证书）。
+# 产物需用免费 Apple ID 经 SideStore / AltStore / Sideloadly 重签后才能装到真机。
+# 注意：仓库需包含 ios/ 平台目录（本地执行 npx cap add ios 生成并提交）。
+# 私有仓库免费额度约每月 200 个 macOS 分钟，一次构建约 10–15 分钟。
+#
+# 版本地基（2026-12-12）：离线套件门禁、concurrency 防旧覆盖新、nightly 创建
+# 幂等、标签构建永远出 IPA、产物带版本号+校验和、更新通道注入（main=preview
+# 含 release 变体，标签=stable）、version.json 与 downloads 自托管部署
+# （Secrets 缺失跳过）。见 docs/version-deploy.md。
+# gating 修复（2026-12-12）：不再按本次推送路径 gating（test 失败后只改
+# scripts/ 的修复提交会让 nightly IPA 静默滞后）；改为比对 nightly 标记资产
+# nightly-commit-ios.txt 与 HEAD，滞后/无法确认必构建，仅产物已是当前
+# commit 才跳过。判定逻辑见 scripts/ci/decide-nightly-build.mjs。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    # 注意：这里不再写 paths。paths 会同时作用于标签推送，可能导致稳定
+    # Release 缺 IPA；改由 changes job 只对 main 推送做路径判断。
+
+# 发布到 Releases 需要写权限（上传 IPA 到 nightly 预发布与版本发布）。
+permissions:
+  contents: write
+
+# 同 ref 串行；main 上取消旧运行，防旧构建后完成覆盖 nightly。标签构建不取消。
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Offline test suites
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 离线套件 + 类型检查：红了不构建、不发 nightly。
+      - name: Run offline suites and vue-tsc
+        run: |
+          set -e
+          npx vue-tsc
+          for t in test:parser test:calendar test:catalog test:cas \
+                   test:log-redaction test:electron-bridge test:electron-wiring \
+                   test:node-http test:update test:credentials-backend \
+                   test:features test:look test:version-tools; do
+            echo "== npm run $t"
+            npm run -s "$t"
+          done
+
+  # gating（仅 main 推送可跳过）：比对 nightly 标记资产记录的已构建 commit
+  # 与 HEAD；滞后或无法确认必构建补齐，仅产物已是当前 commit 才跳过。
+  # 标签与手动触发永远构建。判定逻辑见 scripts/ci/decide-nightly-build.mjs。
+  changes:
+    name: Decide whether IPA build is needed
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch nightly commit marker
+        id: marker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          MARKER=""
+          if gh release download nightly --pattern nightly-commit-ios.txt \
+               --dir "$RUNNER_TEMP/nightly-marker" --clobber 2>/dev/null; then
+            MARKER="$(tr -d '[:space:]' < "$RUNNER_TEMP/nightly-marker/nightly-commit-ios.txt")"
+          fi
+          echo "nightly IPA 标记 commit: ${MARKER:-（无）}"
+          echo "marker_commit=$MARKER" >> "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+          MARKER_COMMIT: ${{ steps.marker.outputs.marker_commit }}
+        run: node scripts/ci/decide-nightly-build.mjs
+
+  build-ipa:
+    needs: [test, changes]
+    if: needs.changes.outputs.should_build == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build 号 = 10000 + commit 数，需要完整历史
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 版本元数据：package.json 为单一事实源；标签必须与之相符。
+      - name: Resolve version metadata
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BUILD_NUMBER="$((10000 + $(git rev-list --count HEAD)))"
+          COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            IS_TAG=true
+            UPDATE_CHANNEL=stable
+            if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+              echo "::error::标签 $GITHUB_REF_NAME 与 package.json version $VERSION 不一致，请先用 scripts/bump-version.mjs 递增版本。"
+              exit 1
+            fi
+          else
+            IS_TAG=false
+            UPDATE_CHANNEL=preview
+          fi
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "BUILD_NUMBER=$BUILD_NUMBER"
+            echo "COMMIT_TIME=$COMMIT_TIME"
+            echo "IS_TAG=$IS_TAG"
+            echo "UPDATE_CHANNEL=$UPDATE_CHANNEL"
+          } >> "$GITHUB_ENV"
+          echo "version=$VERSION build=$BUILD_NUMBER channel=$UPDATE_CHANNEL is_tag=$IS_TAG"
+
+      - name: Install CocoaPods dependencies
+        run: cd ios/App && pod install
+
+      # Debug 变体：标签构建不产出（稳定 Release 不含 debug 包）。
+      # Debug 版：详细日志（统一日志，不按模块分，运行时 info 及以上），允许调试性设置。
+      - name: Build web assets (Debug)
+        if: env.IS_TAG != 'true'
+        run: VITE_APP_BUILD_TYPE=debug VITE_UPDATE_CHANNEL=$UPDATE_CHANNEL VITE_APP_COMMIT_SHA=${{ github.sha }} npm run build
+
+      - name: Sync Capacitor iOS (Debug)
+        if: env.IS_TAG != 'true'
+        run: npx cap sync ios
+
+      - name: Build unsigned .app (Debug)
+        if: env.IS_TAG != 'true'
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData-Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE="" \
+            DEVELOPMENT_TEAM="" \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+
+      - name: Package debug IPA
+        if: env.IS_TAG != 'true'
+        run: |
+          APP_PATH="build/DerivedData-Debug/Build/Products/Debug-iphoneos/App.app"
+          test -d "$APP_PATH" || { echo "App.app not found at $APP_PATH"; ls -R build/DerivedData-Debug/Build/Products/; exit 1; }
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload tjloader-unsigned-debug.ipa
+          rm -rf Payload
+          ls -lh tjloader-unsigned-debug.ipa
+
+      # Release 版：仅运行功能，无调试日志与调试设置。
+      - name: Build web assets (Release)
+        run: VITE_APP_BUILD_TYPE=release VITE_UPDATE_CHANNEL=$UPDATE_CHANNEL VITE_APP_COMMIT_SHA=${{ github.sha }} npm run build
+
+      - name: Sync Capacitor iOS (Release)
+        run: npx cap sync ios
+
+      - name: Build unsigned .app (Release)
+        run: |
+          xcodebuild -version
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE="" \
+            DEVELOPMENT_TEAM="" \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+
+      # 产物命名：nightly 固定名；标签版带版本号。
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH" || { echo "App.app not found at $APP_PATH"; ls -R build/DerivedData/Build/Products/; exit 1; }
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          if [ "$IS_TAG" = "true" ]; then
+            ditto -c -k --sequesterRsrc --keepParent Payload "tjloader-$APP_VERSION-unsigned.ipa"
+          else
+            ditto -c -k --sequesterRsrc --keepParent Payload tjloader-unsigned.ipa
+          fi
+          rm -rf Payload
+          ls -lh ./*.ipa
+
+      - name: Prepare IPA artifacts and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p build-ipas
+          if [ "$IS_TAG" = "true" ]; then
+            cp "tjloader-$APP_VERSION-unsigned.ipa" build-ipas/
+          else
+            cp tjloader-unsigned-debug.ipa tjloader-unsigned.ipa build-ipas/
+          fi
+          (cd build-ipas && shasum -a 256 -- *.ipa > SHA256SUMS-ios.txt)
+          ls -lh build-ipas/
+          cat build-ipas/SHA256SUMS-ios.txt
+
+      - name: Upload IPAs to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tjloader-unsigned-ipas
+          path: build-ipas/*
+          retention-days: 14
+
+      # nightly 发布：创建幂等（与 APK 工作流竞态安全；说明由 APK 工作流维护，
+      # 本工作流先创建时用简版说明，后续 APK 运行会覆盖为完整版）。
+      - name: Publish IPA to nightly release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --prerelease \
+              --title "TJLoader Nightly (Latest Main Build)" \
+              --notes "TJLoader 自动化构建版本 (Nightly)，Commit: ${{ github.sha }}。完整说明由 APK 工作流维护；自托管镜像：https://tjloader.uesugikou.uk/downloads/nightly/" \
+              || gh release view nightly >/dev/null
+          fi
+          gh release upload nightly build-ipas/* --clobber
+          # 标记最后上传：标记存在即代表该 commit 的 IPA 已完整发布，
+          # gating 据此判断是否滞后（见 scripts/ci/decide-nightly-build.mjs）。
+          printf '%s\n' "$GITHUB_SHA" > nightly-commit-ios.txt
+          gh release upload nightly nightly-commit-ios.txt --clobber
+
+      # 标签发布：只含 release 产物（带版本号）+ 校验和，不含 debug 包。
+      - name: Publish IPA to tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "TJLoader Release $GITHUB_REF_NAME" \
+              --generate-notes \
+              || gh release view "$GITHUB_REF_NAME" >/dev/null
+          fi
+          gh release upload "$GITHUB_REF_NAME" build-ipas/* --clobber
+
+      # 自托管部署 staging：version.json（本通道一节）+ downloads 产物。
+      # 服务器接收端与现有清单合并另一通道，并防回退。Secrets 缺失时跳过。
+      - name: Prepare self-hosted staging
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          if [ "$IS_TAG" = "true" ]; then
+            mkdir -p "deploy-staging/downloads/$GITHUB_REF_NAME"
+            cp build-ipas/* "deploy-staging/downloads/$GITHUB_REF_NAME/"
+            node scripts/generate-version-json.mjs --channel stable \
+              --version "$APP_VERSION" \
+              --tag "$GITHUB_REF_NAME" \
+              --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --url "https://tjloader.uesugikou.uk/downloads/$GITHUB_REF_NAME/" \
+              --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" \
+              --out deploy-staging/version.json
+          else
+            mkdir -p deploy-staging/downloads/nightly
+            cp build-ipas/* deploy-staging/downloads/nightly/
+            cp nightly-commit-ios.txt deploy-staging/downloads/nightly/
+            node scripts/generate-version-json.mjs --channel preview \
+              --commit "${{ github.sha }}" \
+              --built-at "$COMMIT_TIME" \
+              --url "https://tjloader.uesugikou.uk/downloads/nightly/" \
+              --out deploy-staging/version.json
+          fi
+          cat deploy-staging/version.json
+
+      - name: Deploy to self-hosted site (optional)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: ./.github/actions/deploy-selfhosted
+        with:
+          staging-dir: deploy-staging
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          user: ${{ secrets.DEPLOY_USER }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

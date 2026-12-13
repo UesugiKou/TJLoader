@@ -1,0 +1,344 @@
+name: Build Android APK
+
+# 版本地基（2026-12-12）：离线套件门禁、concurrency 防旧覆盖新、nightly 创建
+# 幂等、正式签名 Secrets 注入（缺失回退 debug 并警告）、产物带版本号+校验和、
+# 更新通道注入（main=preview 含 release 变体，标签=stable）、version.json 与
+# downloads 自托管部署（Secrets 缺失跳过）。见 docs/version-deploy.md。
+# gating（2026-12-12，与 IPA 对称）：比对 nightly 标记资产
+# nightly-commit-android.txt 与 HEAD，滞后/无法确认必构建补齐，仅产物已是
+# 当前 commit 才跳过；标签/手动/PR 永远构建。判定逻辑见
+# scripts/ci/decide-nightly-build.mjs。
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同 ref 串行；main 上取消旧运行，防旧构建后完成覆盖 nightly。标签构建不取消。
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Offline test suites
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # 离线套件 + 类型检查：红了不构建、不发 nightly。
+      - name: Run offline suites and vue-tsc
+        run: |
+          set -e
+          npx vue-tsc
+          for t in test:parser test:calendar test:catalog test:cas \
+                   test:log-redaction test:electron-bridge test:electron-wiring \
+                   test:node-http test:update test:credentials-backend \
+                   test:features test:look test:version-tools; do
+            echo "== npm run $t"
+            npm run -s "$t"
+          done
+
+  # gating（仅 main 推送可跳过）：比对 nightly 标记资产记录的已构建 commit
+  # 与 HEAD；滞后或无法确认必构建补齐，仅产物已是当前 commit 才跳过。
+  # 标签、手动与 PR 永远构建。判定逻辑见 scripts/ci/decide-nightly-build.mjs。
+  changes:
+    name: Decide whether APK build is needed
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch nightly commit marker
+        id: marker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          MARKER=""
+          if gh release download nightly --pattern nightly-commit-android.txt \
+               --dir "$RUNNER_TEMP/nightly-marker" --clobber 2>/dev/null; then
+            MARKER="$(tr -d '[:space:]' < "$RUNNER_TEMP/nightly-marker/nightly-commit-android.txt")"
+          fi
+          echo "nightly APK 标记 commit: ${MARKER:-（无）}"
+          echo "marker_commit=$MARKER" >> "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+          MARKER_COMMIT: ${{ steps.marker.outputs.marker_commit }}
+        run: node scripts/ci/decide-nightly-build.mjs
+
+  build:
+    name: Build Web & Android APK
+    needs: [test, changes]
+    if: needs.changes.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build 号 = 10000 + commit 数，需要完整历史
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # 版本元数据：package.json 为单一事实源；标签必须与之相符。
+      - name: Resolve version metadata
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BUILD_NUMBER="$((10000 + $(git rev-list --count HEAD)))"
+          COMMIT_TIME="$(git show -s --format=%cI HEAD)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            IS_TAG=true
+            UPDATE_CHANNEL=stable
+            if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+              echo "::error::标签 $GITHUB_REF_NAME 与 package.json version $VERSION 不一致，请先用 scripts/bump-version.mjs 递增版本。"
+              exit 1
+            fi
+          else
+            IS_TAG=false
+            UPDATE_CHANNEL=preview
+          fi
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "BUILD_NUMBER=$BUILD_NUMBER"
+            echo "COMMIT_TIME=$COMMIT_TIME"
+            echo "IS_TAG=$IS_TAG"
+            echo "UPDATE_CHANNEL=$UPDATE_CHANNEL"
+          } >> "$GITHUB_ENV"
+          echo "version=$VERSION build=$BUILD_NUMBER channel=$UPDATE_CHANNEL is_tag=$IS_TAG"
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant Execute Permission to gradlew
+        run: chmod +x android/gradlew
+
+      # 正式签名（可选）：Secrets 齐全时解码 keystore 并注入环境变量；
+      # 缺失/不全时警告并回退 debug 签名，不使 CI 变红。见 docs/version-deploy.md。
+      - name: Configure release signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "SIGNING_LABEL=debug 签名（未配置正式签名 Secrets，每版签名不同、无法覆盖升级）" >> "$GITHUB_ENV"
+          missing=""
+          [ -n "$KEYSTORE_BASE64" ] || missing="$missing ANDROID_RELEASE_KEYSTORE_BASE64"
+          [ -n "$STORE_PASSWORD" ] || missing="$missing ANDROID_RELEASE_STORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_RELEASE_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || missing="$missing ANDROID_RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::warning::正式签名 Secrets 未配置齐全（缺:${missing}），release 包回退 debug 签名。配置方法见 docs/version-deploy.md。"
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/tjloader-release.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          {
+            echo "TJLOADER_RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "TJLOADER_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "TJLOADER_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "TJLOADER_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "SIGNING_LABEL=正式签名"
+          } >> "$GITHUB_ENV"
+          echo "正式签名已注入（keystore 仅存在于 runner 临时目录）"
+
+      # Debug 变体：标签构建不产出（稳定 Release 不含 debug 包）。
+      - name: Build Web Assets (Debug)
+        if: env.IS_TAG != 'true'
+        run: VITE_APP_BUILD_TYPE=debug VITE_UPDATE_CHANNEL=$UPDATE_CHANNEL VITE_APP_COMMIT_SHA=${{ github.sha }} npm run build
+
+      - name: Sync Capacitor Android Project (Debug)
+        if: env.IS_TAG != 'true'
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        if: env.IS_TAG != 'true'
+        env:
+          TJLOADER_VERSION_NAME: ${{ env.APP_VERSION }}
+          TJLOADER_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
+        run: |
+          cd android
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Build Web Assets (Release)
+        run: VITE_APP_BUILD_TYPE=release VITE_UPDATE_CHANNEL=$UPDATE_CHANNEL VITE_APP_COMMIT_SHA=${{ github.sha }} npm run build
+
+      - name: Sync Capacitor Android Project (Release)
+        run: npx cap sync android
+
+      - name: Build Release APK
+        env:
+          TJLOADER_VERSION_NAME: ${{ env.APP_VERSION }}
+          TJLOADER_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
+        run: |
+          cd android
+          ./gradlew assembleRelease --stacktrace
+
+      # 产物命名：nightly/PR 固定名（链接稳定）；标签版带版本号且只含 release。
+      - name: Prepare APK Artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p build-apks
+          if [ "$IS_TAG" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "build-apks/TJLoader-$APP_VERSION.apk"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk build-apks/TJLoader-debug.apk
+            cp android/app/build/outputs/apk/release/app-release.apk build-apks/TJLoader-release.apk
+          fi
+          (cd build-apks && sha256sum -- *.apk > SHA256SUMS-android.txt)
+          echo "Generated APK packages:"
+          ls -lh build-apks/
+          cat build-apks/SHA256SUMS-android.txt
+
+      - name: Upload APKs to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TJLoader-APKs
+          path: build-apks/*
+          retention-days: 30
+
+      # nightly 发布：创建幂等（与 IPA 工作流竞态安全），本工作流负责更新说明。
+      - name: Publish Nightly Pre-Release
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > nightly-notes.md <<EOF
+          ### 🤖 TJLoader 自动化构建版本 (Nightly)
+
+          本构建由 GitHub Actions 自动化编译，包含最新的提交与特性。
+
+          - **Commit**: \`${{ github.sha }}\`
+          - **Branch**: \`main\`
+          - **Version**: v$APP_VERSION (build $BUILD_NUMBER)
+          - **Android release 签名**: $SIGNING_LABEL
+
+          ---
+
+          ### 📦 下载与安装说明
+          - **\`TJLoader-debug.apk\`**：调试版本，详细日志（统一日志，不按模块分，运行时 info 及以上级别），允许调试性设置（设置页有“统一运行日志”），推荐用于问题排查。
+          - **\`TJLoader-release.apk\`**：正式版本，仅运行功能，无调试日志与调试设置，体积更小、运行效率更高，可直接装机体验。
+          - **\`tjloader-unsigned-debug.ipa\`**：调试版本 iOS 安装包（详细日志 + 调试设置），需用免费 Apple ID 经 SideStore / AltStore / Sideloadly 重签后安装。
+          - **\`tjloader-unsigned.ipa\`**：正式版本 iOS 安装包（仅运行功能），需用免费 Apple ID 经 SideStore / AltStore / Sideloadly 重签后安装。
+          - **\`SHA256SUMS-android.txt\` / \`SHA256SUMS-ios.txt\`**：对应平台产物的 SHA-256 校验和。
+
+          自托管镜像（免登录下载）：https://tjloader.uesugikou.uk/downloads/nightly/
+
+          > 如在安装时提示“未知来源应用”，请在手机系统设置中授予浏览器或文件管理器的“允许安装未知应用”权限。
+          EOF
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --prerelease \
+              --title "TJLoader Nightly (Latest Main Build)" \
+              --notes-file nightly-notes.md \
+              || gh release view nightly >/dev/null # 与 IPA 工作流同时创建时容忍已存在
+          fi
+          gh release edit nightly \
+            --title "TJLoader Nightly (Latest Main Build)" \
+            --notes-file nightly-notes.md
+          gh release upload nightly build-apks/* --clobber
+          # 标记最后上传：标记存在即代表该 commit 的 APK 已完整发布，
+          # gating 据此判断是否滞后（见 scripts/ci/decide-nightly-build.mjs）。
+          printf '%s\n' "$GITHUB_SHA" > nightly-commit-android.txt
+          gh release upload nightly nightly-commit-android.txt --clobber
+
+      # 标签发布：只含 release 产物（带版本号）+ 校验和，不含 debug 包。
+      - name: Publish Tagged Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "TJLoader Release $GITHUB_REF_NAME" \
+              --generate-notes \
+              || gh release view "$GITHUB_REF_NAME" >/dev/null
+          fi
+          gh release upload "$GITHUB_REF_NAME" build-apks/* --clobber
+
+      # 自托管部署 staging：version.json（本通道一节）+ downloads 产物。
+      # 服务器接收端与现有清单合并另一通道，并防回退。Secrets 缺失时跳过。
+      - name: Prepare self-hosted staging
+        if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          if [ "$IS_TAG" = "true" ]; then
+            mkdir -p "deploy-staging/downloads/$GITHUB_REF_NAME"
+            cp build-apks/* "deploy-staging/downloads/$GITHUB_REF_NAME/"
+            node scripts/generate-version-json.mjs --channel stable \
+              --version "$APP_VERSION" \
+              --tag "$GITHUB_REF_NAME" \
+              --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --url "https://tjloader.uesugikou.uk/downloads/$GITHUB_REF_NAME/" \
+              --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" \
+              --out deploy-staging/version.json
+          else
+            mkdir -p deploy-staging/downloads/nightly
+            cp build-apks/* deploy-staging/downloads/nightly/
+            cp nightly-commit-android.txt deploy-staging/downloads/nightly/
+            node scripts/generate-version-json.mjs --channel preview \
+              --commit "${{ github.sha }}" \
+              --built-at "$COMMIT_TIME" \
+              --url "https://tjloader.uesugikou.uk/downloads/nightly/" \
+              --out deploy-staging/version.json
+          fi
+          cat deploy-staging/version.json
+
+      - name: Deploy to self-hosted site (optional)
+        if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || startsWith(github.ref, 'refs/tags/v')
+        uses: ./.github/actions/deploy-selfhosted
+        with:
+          staging-dir: deploy-staging
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          user: ${{ secrets.DEPLOY_USER }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tjloader-release.keystore"

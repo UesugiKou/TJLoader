@@ -1,0 +1,742 @@
+<template>
+  <ion-page>
+    <ion-header :translucent="true">
+      <ion-toolbar color="primary">
+        <ion-title>成绩查询</ion-title>
+        <ion-buttons slot="end">
+          <ion-button @click="handleManualRefresh" :disabled="gradesStore.isLoading">
+            <ion-icon slot="icon-only" :icon="refreshOutline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content :fullscreen="true">
+      <!-- 下拉刷新 -->
+      <ion-refresher slot="fixed" @ionRefresh="handlePullRefresh($event)">
+        <ion-refresher-content pulling-text="下拉刷新成绩..." refreshing-spinner="circles"></ion-refresher-content>
+      </ion-refresher>
+
+      <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 1 天标已过期） -->
+      <div class="cache-bar">
+        <cache-age-label :updated-at="gradesStore.lastUpdatedAt" />
+        <span class="cache-hint">离线可查看已缓存成绩</span>
+      </div>
+
+      <!-- 若已有缓存成绩但刷新解析失败，顶部展示非破坏性错误提示条 -->
+      <div v-if="gradesStore.error && gradesStore.grades.length > 0" class="inline-error-banner" role="alert">
+        <div class="inline-error-content">
+          <ion-icon :icon="alertCircleOutline" color="danger"></ion-icon>
+          <span>{{ gradesStore.error }}</span>
+        </div>
+        <ion-button size="small" fill="clear" color="danger" @click="handleManualRefresh">重试</ion-button>
+      </div>
+
+      <!-- 统一状态分支：1. 加载骨架屏 -> 2. 解析错误 -> 3. 空数据 -> 4. 成绩内容 -->
+      <view-state-panel
+        v-if="gradesStore.isLoading && gradesStore.grades.length === 0"
+        state="loading"
+        variant="grades"
+        title="正在解析成绩单与 GPA..."
+      />
+
+      <view-state-panel
+        v-else-if="gradesStore.error && gradesStore.grades.length === 0"
+        state="error"
+        title="成绩解析失败"
+        :message="gradesStore.error"
+        action-label="重新同步成绩"
+        @action="handleManualRefresh"
+      />
+
+      <view-state-panel
+        v-else-if="gradesStore.grades.length === 0"
+        state="empty"
+        :icon="statsChartOutline"
+        title="暂无成绩记录"
+        message="尚未同步到已发布的课程成绩。请点击下方刷新，或前往“校园服务”完成统一身份认证。"
+        action-label="同步成绩"
+        @action="handleManualRefresh"
+      />
+
+      <template v-else>
+        <!-- 页首成绩总览卡片（对齐 1.tongji.edu.cn 官方 4 项核心指标） -->
+        <ion-card class="overview-card">
+          <ion-card-content>
+            <div class="overview-grid">
+              <div class="overview-item">
+                <span class="overview-label">{{ isAllTerms ? '总平均绩点' : '本学期平均绩点' }}</span>
+                <span class="overview-value gpa">{{ summary.gpa.toFixed(2) }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">实修学分</span>
+                <span class="overview-value">{{ summary.earnedCredits.toFixed(1) }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">不及格学分</span>
+                <span class="overview-value" :class="{ 'warn-accent': failedCreditsVal > 0 }">
+                  {{ failedCreditsVal.toFixed(1) }}
+                </span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">不及格门数</span>
+                <span class="overview-value" :class="{ 'warn-accent': failedCountVal > 0 }">
+                  {{ failedCountVal }}
+                </span>
+              </div>
+            </div>
+            <div class="overview-subnote">
+              已修课程 {{ summary.courseCount }} 门 · 已通过 {{ Math.max(0, summary.courseCount - failedCountVal) }} 门
+            </div>
+          </ion-card-content>
+        </ion-card>
+
+        <!-- 功能 4：GPA 计算器（输入假定成绩推算总 GPA 变化；不修改已同步成绩） -->
+        <gpa-calculator
+          :current-gpa="summary.gpa"
+          :total-credits="summary.totalCredits"
+          :courses="gradesStore.grades"
+        />
+
+        <!-- 筛选与排序控制区 -->
+        <div class="controls-panel">
+          <div class="selects-row">
+            <div class="select-field">
+              <span class="field-label">学期</span>
+              <ion-select
+                interface="popover"
+                :value="gradesStore.selectedTerm"
+                @ionChange="onTermChange($event)"
+                placeholder="选择学期"
+              >
+                <ion-select-option value="all">全部学期分组</ion-select-option>
+                <ion-select-option
+                  v-for="term in gradesStore.availableTerms"
+                  :key="term"
+                  :value="term"
+                >
+                  {{ formatTermShortLabel({ term, label: term }) }}
+                </ion-select-option>
+              </ion-select>
+            </div>
+
+            <div class="select-field">
+              <span class="field-label">排序</span>
+              <ion-select
+                interface="popover"
+                :value="sortBy"
+                @ionChange="onSortChange($event)"
+              >
+                <ion-select-option value="serial">默认序号</ion-select-option>
+                <ion-select-option value="point-desc">绩点从高到低</ion-select-option>
+                <ion-select-option value="score-desc">成绩从高到低</ion-select-option>
+                <ion-select-option value="credits-desc">学分从高到低</ion-select-option>
+                <ion-select-option value="updated-desc">更新时间最新</ion-select-option>
+              </ion-select>
+            </div>
+          </div>
+
+          <div class="filter-chips-row">
+            <ion-chip
+              :color="statusFilter === 'all' ? 'primary' : 'medium'"
+              :outline="statusFilter !== 'all'"
+              @click="statusFilter = 'all'"
+            >
+              全部 ({{ termFilteredCount }})
+            </ion-chip>
+            <ion-chip
+              :color="statusFilter === 'excellent' ? 'success' : 'medium'"
+              :outline="statusFilter !== 'excellent'"
+              @click="statusFilter = 'excellent'"
+            >
+              优秀 ({{ excellentCount }})
+            </ion-chip>
+            <ion-chip
+              :color="statusFilter === 'failed' ? 'danger' : 'medium'"
+              :outline="statusFilter !== 'failed'"
+              @click="statusFilter = 'failed'"
+            >
+              不及格 ({{ failedScopeCount }})
+            </ion-chip>
+          </div>
+        </div>
+
+        <!-- 筛选后为空 -->
+        <view-state-panel
+          v-if="groupedSections.length === 0"
+          state="empty"
+          :icon="statsChartOutline"
+          title="当前筛选条件下暂无成绩"
+          message="请尝试切换“全部 / 优秀 / 不及格”筛选条件或选择其他学期。"
+          action-label="重置筛选"
+          @action="resetViewFilters"
+        />
+
+        <!-- 按学期分组展示：学期汇总卡片 + 完整课程字段 -->
+        <div v-else class="term-groups-wrapper">
+          <section v-for="group in groupedSections" :key="group.term" class="term-group">
+            <!-- 学期汇总头卡片 -->
+            <div class="term-summary-header">
+              <div class="term-title-row">
+                <h3>{{ formatTermLabel(group.term) }}</h3>
+                <span class="term-gpa-pill">绩点 {{ group.gpa.toFixed(2) }}</span>
+              </div>
+              <div class="term-metrics-row">
+                <span>课程 {{ group.items.length }} 门</span>
+                <span>实修 {{ group.earnedCredits.toFixed(1) }} 学分</span>
+                <span v-if="group.failedCount > 0" class="failed-tag">
+                  不及格 {{ group.failedCount }} 门 ({{ group.failedCredits.toFixed(1) }} 学分)
+                </span>
+              </div>
+            </div>
+
+            <!-- 课程成绩条目 -->
+            <div class="grade-cards-list">
+              <div
+                v-for="grade in group.items"
+                :key="grade.id"
+                class="grade-card"
+                :class="{ 'is-failed': grade.isPassed === false }"
+              >
+                <div class="grade-main">
+                  <div class="grade-title-row">
+                    <span v-if="grade.serial !== undefined" class="grade-serial">#{{ grade.serial }}</span>
+                    <h4 class="grade-name">{{ grade.name }}</h4>
+                    <ion-badge v-if="grade.isPassed === false" color="danger" class="status-pill">未通过</ion-badge>
+                    <ion-badge v-else-if="isExcellentScore(grade.score)" color="success" class="status-pill">优秀</ion-badge>
+                  </div>
+
+                  <p class="grade-meta">{{ formatGradeMeta(grade) }}</p>
+
+                  <div class="grade-sub-fields">
+                    <span v-if="grade.courseNumber">编码 {{ grade.courseNumber }}</span>
+                    <span v-if="grade.code">代码 {{ grade.code }}</span>
+                    <span v-if="grade.updatedTime">更新 {{ grade.updatedTime }}</span>
+                  </div>
+                </div>
+
+                <div class="grade-score-col">
+                  <span
+                    class="score-value"
+                    :class="{
+                      excellent: isExcellentScore(grade.score) && grade.isPassed !== false,
+                      failed: grade.isPassed === false,
+                    }"
+                  >
+                    {{ grade.score }}
+                  </span>
+                  <span class="point-text">绩点 {{ grade.point.toFixed(1) }}</span>
+                  <span class="pass-text" :class="grade.isPassed === false ? 'text-failed' : 'text-passed'">
+                    {{ grade.isPassed === false ? '未通过' : '通过' }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </template>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue';
+import {
+  IonPage,
+  IonHeader,
+  IonToolbar,
+  IonTitle,
+  IonContent,
+  IonButtons,
+  IonButton,
+  IonIcon,
+  IonCard,
+  IonCardContent,
+  IonSelect,
+  IonSelectOption,
+  IonChip,
+  IonBadge,
+  IonRefresher,
+  IonRefresherContent,
+} from '@ionic/vue';
+import { refreshOutline, statsChartOutline, alertCircleOutline } from 'ionicons/icons';
+import { useGradesStore } from '@/stores/grades';
+import type { Grade } from '@/types/campus';
+import { NativeService, ImpactStyle, NotificationType } from '@/services/native';
+import {
+  formatTermLabel,
+  formatGradeMeta,
+  isExcellentScore,
+  sortGrades,
+  type GradeSortKey,
+} from '@/utils/gradeDisplay';
+import { formatTermShortLabel } from '@/utils/termOptions';
+import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
+import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
+import GpaCalculator from '@/components/grades/GpaCalculator.vue';
+
+const gradesStore = useGradesStore();
+
+const sortBy = ref<GradeSortKey>('serial');
+const statusFilter = ref<'all' | 'excellent' | 'failed'>('all');
+
+onMounted(async () => {
+  await gradesStore.loadCachedGrades();
+});
+
+const isAllTerms = computed(() => gradesStore.selectedTerm === 'all');
+const summary = computed(() => gradesStore.currentSummary);
+
+const failedCreditsVal = computed(() => {
+  if (summary.value.failedCredits !== undefined) return summary.value.failedCredits;
+  return gradesStore.filteredGrades
+    .filter((g) => g.isPassed === false)
+    .reduce((sum, g) => sum + (Number(g.credits) || 0), 0);
+});
+
+const failedCountVal = computed(() => {
+  if (summary.value.failedCourseCount !== undefined) return summary.value.failedCourseCount;
+  return gradesStore.filteredGrades.filter((g) => g.isPassed === false).length;
+});
+
+const termFilteredCount = computed(() => gradesStore.filteredGrades.length);
+const excellentCount = computed(
+  () => gradesStore.filteredGrades.filter((g) => g.isPassed !== false && isExcellentScore(g.score)).length
+);
+const failedScopeCount = computed(
+  () => gradesStore.filteredGrades.filter((g) => g.isPassed === false).length
+);
+
+interface GradeGroupSection {
+  term: string;
+  gpa: number;
+  earnedCredits: number;
+  failedCount: number;
+  failedCredits: number;
+  items: Grade[];
+}
+
+const groupedSections = computed<GradeGroupSection[]>(() => {
+  const base = gradesStore.filteredGrades.filter((g) => {
+    if (statusFilter.value === 'excellent') {
+      return g.isPassed !== false && isExcellentScore(g.score);
+    }
+    if (statusFilter.value === 'failed') {
+      return g.isPassed === false;
+    }
+    return true;
+  });
+
+  const byTerm = new Map<string, Grade[]>();
+  for (const g of base) {
+    const termKey = g.term || '未知学期';
+    const arr = byTerm.get(termKey) || [];
+    arr.push(g);
+    byTerm.set(termKey, arr);
+  }
+
+  const orderedTerms = Array.from(byTerm.keys()).sort((a, b) => b.localeCompare(a));
+
+  return orderedTerms.map((term) => {
+    const rawTermGrades = gradesStore.grades.filter((g) => (g.term || '未知学期') === term);
+    let totalCred = 0;
+    let earnedCred = 0;
+    let failedCred = 0;
+    let failedCnt = 0;
+    let weightedPt = 0;
+    for (const g of rawTermGrades) {
+      const c = Number(g.credits) || 0;
+      const p = Number(g.point) || 0;
+      totalCred += c;
+      weightedPt += c * p;
+      if (g.isPassed === false) {
+        failedCred += c;
+        failedCnt += 1;
+      } else {
+        earnedCred += c;
+      }
+    }
+
+    const officialTermGpa = gradesStore.termGpaMap[term];
+    const gpa =
+      officialTermGpa !== undefined
+        ? officialTermGpa
+        : totalCred > 0
+          ? Number((weightedPt / totalCred).toFixed(2))
+          : 0;
+
+    return {
+      term,
+      gpa,
+      earnedCredits: Number(earnedCred.toFixed(1)),
+      failedCount: failedCnt,
+      failedCredits: Number(failedCred.toFixed(1)),
+      items: sortGrades(byTerm.get(term) || [], sortBy.value),
+    };
+  });
+});
+
+const onTermChange = (event: CustomEvent) => {
+  gradesStore.setSelectedTerm(event.detail.value || 'all');
+  NativeService.impact(ImpactStyle.Light);
+};
+
+const onSortChange = (event: CustomEvent) => {
+  sortBy.value = (event.detail.value as GradeSortKey) || 'serial';
+  NativeService.selectionChanged();
+};
+
+const resetViewFilters = () => {
+  statusFilter.value = 'all';
+  sortBy.value = 'serial';
+  gradesStore.setSelectedTerm('all');
+};
+
+const handleManualRefresh = async () => {
+  await NativeService.impact(ImpactStyle.Medium);
+  await gradesStore.refreshFromParser();
+  await NativeService.notification(
+    gradesStore.error ? NotificationType.Error : NotificationType.Success
+  );
+};
+
+const handlePullRefresh = async (event: CustomEvent) => {
+  try {
+    await gradesStore.refreshFromParser();
+    await NativeService.impact(ImpactStyle.Light);
+  } finally {
+    (event.target as any)?.complete();
+  }
+};
+</script>
+
+<style scoped>
+/* ================= 缓存标注条（功能 3） ================= */
+.cache-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 16px;
+  background: var(--tj-surface-subtle);
+  border-bottom: 1px solid var(--tj-border-subtle);
+}
+
+.cache-hint {
+  font-size: 11px;
+  color: var(--tj-text-muted);
+}
+
+.inline-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--tj-danger-soft-bg);
+  border-bottom: 1px solid var(--tj-danger-soft-border);
+  font-size: 12px;
+  color: var(--tj-danger-soft-text);
+}
+
+.inline-error-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline-error-content ion-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.overview-card {
+  margin: 14px 14px 10px;
+  background: var(--tj-overview-gradient);
+  color: var(--tj-overview-text);
+  border-radius: 14px;
+  box-shadow: var(--tj-shadow-card);
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+
+.overview-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.overview-label {
+  font-size: 11px;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.overview-item {
+  min-width: 0;
+}
+
+.overview-value {
+  font-size: 19px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.overview-value.gpa {
+  font-size: 22px;
+  color: var(--tj-overview-accent);
+}
+
+.overview-value.warn-accent {
+  color: #ffd1d6;
+}
+
+.overview-subnote {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.92;
+}
+
+.controls-panel {
+  padding: 8px 14px 10px;
+  background: var(--tj-surface-subtle);
+  border-top: 1px solid var(--tj-border-subtle);
+  border-bottom: 1px solid var(--tj-border-subtle);
+}
+
+.selects-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.select-field {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--tj-surface-card);
+  border: 1px solid var(--tj-border-subtle);
+  min-height: 38px;
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--tj-text-muted);
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.select-field ion-select {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tj-text-primary);
+  --padding-start: 2px;
+  --padding-end: 0;
+}
+
+.filter-chips-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-chips-row ion-chip {
+  margin: 0;
+  height: 28px;
+  font-size: 12px;
+}
+
+.term-groups-wrapper {
+  padding: 12px 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.term-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.term-summary-header {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--tj-surface-subtle);
+  border: 1px solid var(--tj-border-subtle);
+}
+
+.term-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.term-title-row h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--tj-text-primary);
+}
+
+.term-gpa-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tj-primary-soft-bg);
+  color: var(--tj-primary-soft-text);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.term-metrics-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--tj-text-secondary);
+}
+
+.failed-tag {
+  color: var(--tj-danger-soft-text);
+  font-weight: 600;
+}
+
+.grade-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grade-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--tj-surface-card);
+  border: 1px solid var(--tj-border-subtle);
+  box-shadow: var(--tj-shadow-card);
+}
+
+.grade-card.is-failed {
+  background: var(--tj-danger-soft-bg);
+  border-color: var(--tj-danger-soft-border);
+  border-left: 4px solid var(--ion-color-danger);
+}
+
+.grade-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.grade-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.grade-serial {
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--tj-text-muted);
+}
+
+.grade-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--tj-text-primary);
+}
+
+.status-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.grade-meta {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--tj-text-secondary);
+  line-height: 1.4;
+}
+
+.grade-sub-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--tj-text-muted);
+}
+
+.grade-score-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.score-value {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--tj-text-primary);
+}
+
+.score-value.excellent {
+  color: var(--tj-success-text);
+}
+
+.score-value.failed {
+  color: var(--tj-danger-soft-text);
+}
+
+.point-text {
+  font-size: 12px;
+  color: var(--tj-text-secondary);
+  margin-top: 2px;
+}
+
+.pass-text {
+  font-size: 11px;
+  margin-top: 2px;
+  font-weight: 600;
+}
+
+.text-passed {
+  color: var(--tj-success-text);
+}
+
+.text-failed {
+  color: var(--tj-danger-soft-text);
+}
+
+.cache-bar { gap: 8px; }
+.cache-hint { flex-shrink: 0; }
+.inline-error-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.inline-error-banner ion-button { flex-shrink: 0; }
+</style>

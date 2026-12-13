@@ -1,0 +1,124 @@
+apply plugin: 'com.android.application'
+
+// ---------------------------------------------------------------------------
+// 版本与正式签名：全部经环境变量注入，仓库内不存任何密钥材料。
+// 见 docs/version-deploy.md（密钥生成、GitHub Secrets 清单、备份要求）。
+//
+// 版本（单一事实源是 package.json 的 version）：
+// - TJLOADER_VERSION_NAME：CI 从 package.json 读出注入；未注入时用下方字面量
+//   （由 scripts/bump-version.mjs 与 package.json / iOS 同步维护）。
+// - TJLOADER_BUILD_NUMBER：CI 注入 10000 + git commit 数（单调递增，Android/iOS
+//   同值）；未注入时为 1（本地构建，装机覆盖 CI 包时可能因 build 号倒退被拒）。
+//
+// 正式签名（四项齐全才启用，缺一不可）：
+// - TJLOADER_RELEASE_KEYSTORE_PATH / TJLOADER_RELEASE_STORE_PASSWORD /
+// - TJLOADER_RELEASE_KEY_ALIAS / TJLOADER_RELEASE_KEY_PASSWORD
+// 四项全缺时 release 回退 debug 签名并打印醒目警告（现状行为，CI 未配 Secrets
+// 时不红）；只配一部分视为配置错误，直接构建失败并列出缺失的变量名（不打印值）。
+// 注意：debug 签名的包与正式签名的包签名不同、不能互相覆盖安装，属预期。
+// ---------------------------------------------------------------------------
+def tjEnv = { String name ->
+    def value = System.getenv(name)?.trim()
+    return value ? value : null
+}
+def tjVersionName = tjEnv('TJLOADER_VERSION_NAME')
+def tjBuildNumber = tjEnv('TJLOADER_BUILD_NUMBER')
+def tjKeystorePath = tjEnv('TJLOADER_RELEASE_KEYSTORE_PATH')
+def tjStorePassword = tjEnv('TJLOADER_RELEASE_STORE_PASSWORD')
+def tjKeyAlias = tjEnv('TJLOADER_RELEASE_KEY_ALIAS')
+def tjKeyPassword = tjEnv('TJLOADER_RELEASE_KEY_PASSWORD')
+def tjSigningVars = [
+    TJLOADER_RELEASE_KEYSTORE_PATH: tjKeystorePath,
+    TJLOADER_RELEASE_STORE_PASSWORD: tjStorePassword,
+    TJLOADER_RELEASE_KEY_ALIAS: tjKeyAlias,
+    TJLOADER_RELEASE_KEY_PASSWORD: tjKeyPassword,
+]
+def tjMissingSigningVars = tjSigningVars.findAll { it.value == null }.keySet()
+def tjHasReleaseSigning = tjMissingSigningVars.isEmpty()
+if (!tjHasReleaseSigning && tjMissingSigningVars.size() < tjSigningVars.size()) {
+    throw new GradleException(
+        "正式签名环境变量只配了一部分，缺少: ${tjMissingSigningVars.join(', ')}。" +
+        '四项齐全才启用正式签名；全部不配则回退 debug 签名。见 docs/version-deploy.md。')
+}
+if (tjHasReleaseSigning && !file(tjKeystorePath).isFile()) {
+    throw new GradleException(
+        "TJLOADER_RELEASE_KEYSTORE_PATH 指向的 keystore 文件不存在: ${tjKeystorePath}")
+}
+if (!tjHasReleaseSigning) {
+    println '======================================================================'
+    println 'WARNING: 未配置正式签名（TJLOADER_RELEASE_* 环境变量缺失），'
+    println 'release 包将使用 debug 签名：每台机器/每次 CI 的签名都不同，'
+    println '无法覆盖安装升级（须卸载重装、本地数据丢失）。'
+    println '配置方法见 docs/version-deploy.md。'
+    println '======================================================================'
+}
+
+android {
+    namespace "org.tjloader.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "org.tjloader.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode tjBuildNumber ? tjBuildNumber.toInteger() : 1
+        versionName tjVersionName ?: "0.1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [allowBackup: "false"]
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (tjHasReleaseSigning) {
+            release {
+                storeFile file(tjKeystorePath)
+                storePassword tjStorePassword
+                keyAlias tjKeyAlias
+                keyPassword tjKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            manifestPlaceholders = [allowBackup: "true"]
+        }
+        release {
+            manifestPlaceholders = [allowBackup: "false"]
+            // 有正式签名配置用正式签名，否则回退 debug（上方已打印警告）。
+            signingConfig tjHasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

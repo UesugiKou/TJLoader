@@ -1,0 +1,6 @@
+# Auto-detect text files and normalize line endings
+* text=auto
+
+# Enforce LF for shell scripts and Gradle wrapper to ensure Linux runners in CI execute without error
+android/gradlew text eol=lf
+*.sh text eol=lf

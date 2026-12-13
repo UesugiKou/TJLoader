@@ -1,0 +1,59 @@
+# TJLoader 桌面端打包配置（electron-builder）
+# appId 与 Capacitor 移动端保持一致，便于未来统一分发与更新通道。
+
+appId: org.tjloader.app
+productName: TJLoader
+copyright: Copyright © 2026 TJLoader Contributors
+
+directories:
+  output: release
+
+# 产物名强制带 arch：builder 默认 skipDefaultArch 会省略与 runner 相同
+# 架构的后缀（如 macOS arm64 runner 上 dmg 无 -arm64），CI 按 arch
+# 区分产物时 glob 无匹配。显式 pattern 后三平台命名确定一致。
+artifactName: ${productName}-${version}-${arch}.${ext}
+
+# 只包构建产物与 Electron 编译产物，不包源码、测试与 node_modules 冗余。
+# 注意：electron-builder 默认会把生产依赖（node_modules）也打进去；
+# 本应用的渲染层已由 Vite 完整打包进 dist，主进程只用 Node 内置模块与 electron，
+# 因此显式排除 node_modules。
+files:
+  - dist/**/*
+  - electron-dist/**/*
+  - assets/icon.png
+  - package.json
+  - '!node_modules/**/*'
+
+# 应用图标源图（1024px，scripts/generate-app-icon.py 程序化生成），
+# builder 由此派生三平台图标，不再用默认 Electron 图标。
+icon: assets/icon.png
+
+# 没有原生依赖需要重编译。
+npmRebuild: false
+
+linux:
+  category: Education
+  synopsis: 同济大学校园综合服务聚合应用
+  # .desktop 文件名与 package.json desktopName 对齐（org.tjloader.app），
+  # 保证 StartupWMClass / app_id 一致，任务栏图标正确归组。
+  syncDesktopName: true
+  target:
+    - AppImage
+    - rpm
+
+win:
+  target:
+    - nsis
+  # 未签名分发（无代码签名证书）：SmartScreen 会提示未知发布者，
+  # 安装说明见 docs/desktop-electron.md。
+
+mac:
+  category: public.app-category.education
+  # 未签名/未公证分发（无 Apple 开发者账号）：首次打开需右键打开或
+  # xattr 去隔离，说明见 docs/desktop-electron.md。
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64

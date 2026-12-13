@@ -1,0 +1,73 @@
+name: Deploy to self-hosted downloads + version.json
+description: >-
+  把 staging 目录（version.json + downloads/**）经受限 SSH key 以 tar 流
+  发给 部署服务器 接收端（scripts/server/tjloader-deploy-receiver.sh，强制命令）。
+  部署 Secrets 任一缺失时跳过并警告，不使构建失败；配置齐全但部署失败则报错。
+  配置方法见 docs/version-deploy.md。
+
+inputs:
+  staging-dir:
+    description: 待部署目录（含 version.json 与 downloads/ 子目录）
+    required: true
+  ssh-private-key:
+    description: secrets.DEPLOY_SSH_PRIVATE_KEY
+    required: false
+    default: ''
+  host:
+    description: secrets.DEPLOY_HOST
+    required: false
+    default: ''
+  user:
+    description: secrets.DEPLOY_USER
+    required: false
+    default: ''
+  port:
+    description: secrets.DEPLOY_PORT
+    required: false
+    default: ''
+  known-hosts:
+    description: secrets.DEPLOY_KNOWN_HOSTS（ssh-keyscan 输出行，用于主机校验）
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy via restricted SSH key (optional)
+      shell: bash
+      env:
+        STAGING_DIR: ${{ inputs.staging-dir }}
+        DEPLOY_KEY: ${{ inputs.ssh-private-key }}
+        DEPLOY_HOST: ${{ inputs.host }}
+        DEPLOY_USER: ${{ inputs.user }}
+        DEPLOY_PORT: ${{ inputs.port }}
+        DEPLOY_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: |
+        set -euo pipefail
+        missing=""
+        [ -n "$DEPLOY_KEY" ] || missing="$missing DEPLOY_SSH_PRIVATE_KEY"
+        [ -n "$DEPLOY_HOST" ] || missing="$missing DEPLOY_HOST"
+        [ -n "$DEPLOY_USER" ] || missing="$missing DEPLOY_USER"
+        [ -n "$DEPLOY_PORT" ] || missing="$missing DEPLOY_PORT"
+        [ -n "$DEPLOY_KNOWN_HOSTS" ] || missing="$missing DEPLOY_KNOWN_HOSTS"
+        if [ -n "$missing" ]; then
+          echo "::warning::自托管部署 Secrets 未配置齐全（缺:${missing}），跳过 version.json/downloads 部署。配置方法见 docs/version-deploy.md。"
+          exit 0
+        fi
+        test -f "$STAGING_DIR/version.json" || { echo "::error::staging 缺 version.json: $STAGING_DIR"; exit 1; }
+        KEY_FILE="$(mktemp)"
+        KH_FILE="$(mktemp)"
+        trap 'rm -f "$KEY_FILE" "$KH_FILE"' EXIT
+        printf '%s\n' "$DEPLOY_KEY" > "$KEY_FILE"
+        chmod 600 "$KEY_FILE"
+        printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$KH_FILE"
+        echo "部署到自托管站点（staging: ${STAGING_DIR}）:"
+        (cd "$STAGING_DIR" && find . -type f | sort)
+        tar -cf - -C "$STAGING_DIR" version.json downloads \
+          | ssh -i "$KEY_FILE" -p "$DEPLOY_PORT" \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o "UserKnownHostsFile=$KH_FILE" \
+              -o ConnectTimeout=30 \
+              "$DEPLOY_USER@$DEPLOY_HOST"
+        echo "自托管部署完成。"

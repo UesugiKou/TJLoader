@@ -1,0 +1,739 @@
+<template>
+  <ion-modal :is-open="isOpen" @didDismiss="handleDismiss" class="library-space-modal">
+    <ion-header>
+      <ion-toolbar color="primary">
+        <ion-buttons slot="start">
+          <ion-button @click="handleDismiss">
+            <ion-icon slot="icon-only" :icon="closeOutline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+        <ion-title>图书馆空间预约</ion-title>
+        <ion-buttons slot="end">
+          <ion-button @click="reload" :disabled="loading">
+            <ion-icon slot="icon-only" :icon="refreshOutline"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+      <ion-toolbar>
+        <ion-segment :value="segment" @ionChange="onSegmentChange">
+          <ion-segment-button value="seat">
+            <ion-label>座位预约</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="book">
+            <ion-label>研习室预约</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="mine">
+            <ion-label>我的预约</ion-label>
+          </ion-segment-button>
+        </ion-segment>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content :fullscreen="true">
+      <div v-if="loading" class="state-box">
+        <ion-spinner name="crescent"></ion-spinner>
+        <p>正在连接图书馆空间预约系统…</p>
+      </div>
+
+      <div v-else-if="error" class="state-box">
+        <p class="error-text">{{ error }}</p>
+        <p class="hint">预约系统仅校内环境可用：若开着代理（Loon 等），请给 space.tongji.edu.cn 加直连规则或暂时关闭代理后重试。</p>
+        <ion-button size="small" fill="outline" @click="reload">重试</ion-button>
+        <ion-button size="small" fill="clear" @click="openExternal">在外部浏览器打开预约系统</ion-button>
+      </div>
+
+      <!-- 我的预约 -->
+      <template v-else-if="segment === 'mine'">
+        <ion-list v-if="myBookings.length" :inset="true">
+          <ion-item v-for="b in myBookings" :key="`${b.kind}-${b.id}`">
+            <ion-label class="ion-text-wrap">
+              <h3>{{ b.name }}</h3>
+              <p>{{ b.beginText }}<span v-if="b.endText"> - {{ b.endText }}</span></p>
+              <p>{{ b.statusName }}</p>
+            </ion-label>
+            <ion-button
+              v-if="canCancel(b)"
+              slot="end"
+              size="small"
+              fill="outline"
+              color="danger"
+              @click="confirmCancel(b)"
+            >
+              取消
+            </ion-button>
+          </ion-item>
+        </ion-list>
+        <div v-else class="state-box"><p>暂无预约记录</p></div>
+      </template>
+
+      <!-- 座位预约 -->
+      <template v-else-if="segment === 'seat'">
+        <div class="filter-row">
+          <span class="filter-label">馆舍</span>
+          <div class="chip-scroll">
+            <button
+              v-for="p in seatPremises"
+              :key="p.id"
+              type="button"
+              class="f-chip"
+              :class="{ active: seatPremisesId === p.id }"
+              @click="selectSeatPremises(p)"
+            >
+              {{ p.name }}（空余 {{ p.free }}/{{ p.total }}）
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-row" v-if="seatFloors.length">
+          <span class="filter-label">楼层</span>
+          <div class="chip-scroll">
+            <button
+              v-for="f in seatFloors"
+              :key="f.id"
+              type="button"
+              class="f-chip"
+              :class="{ active: seatFloorId === f.id }"
+              @click="selectSeatFloor(f)"
+            >
+              {{ f.name }}（{{ f.free }}）
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-row" v-if="seatAreas.length">
+          <span class="filter-label">区域</span>
+          <div class="chip-scroll">
+            <button
+              v-for="a in seatAreas"
+              :key="a.id"
+              type="button"
+              class="f-chip"
+              :class="{ active: seatAreaId === a.id }"
+              @click="selectSeatArea(a)"
+            >
+              {{ a.name }}（{{ a.free }}/{{ a.total }}）
+            </button>
+          </div>
+        </div>
+        <div v-else class="state-box"><p>该楼层暂无可预约座位区域</p></div>
+
+        <template v-if="seatAreaId">
+          <div class="filter-row" v-if="seatSegments.length">
+            <span class="filter-label">时段</span>
+            <div class="chip-scroll">
+              <button
+                v-for="s in seatSegments"
+                :key="s.id"
+                type="button"
+                class="f-chip"
+                :class="{ active: seatSegmentId === s.id }"
+                @click="selectSeatSegment(s)"
+              >
+                {{ s.day.slice(5) }} {{ s.start }}-{{ s.end }}
+              </button>
+            </div>
+          </div>
+          <div v-else-if="!seatLoading" class="state-box"><p>该区域暂无可约时段</p></div>
+
+          <div v-if="seatLoading" class="state-box">
+            <ion-spinner name="crescent"></ion-spinner>
+            <p>正在加载座位…</p>
+          </div>
+          <template v-else-if="seats.length">
+            <ion-list-header>
+              <ion-label>座位（空余 {{ seats.filter((s) => s.free).length }}/{{ seats.length }}）</ion-label>
+            </ion-list-header>
+            <div class="seat-grid">
+              <button
+                v-for="s in seats"
+                :key="s.id"
+                type="button"
+                class="seat-btn"
+                :class="{ active: seatId === s.id, taken: !s.free }"
+                :disabled="!s.free"
+                @click="seatId = s.id"
+              >
+                {{ s.name }}
+              </button>
+            </div>
+            <div class="submit-box">
+              <ion-button expand="block" :disabled="submitting || !seatId" @click="submitSeat">
+                {{ submitting ? '提交中…' : seatId ? '提交座位预约' : '请选择空闲座位' }}
+              </ion-button>
+              <p class="hint">预约系统仅校内环境可用，经代理出口会被判外网拦截，请确保 space.tongji.edu.cn 直连。</p>
+            </div>
+          </template>
+        </template>
+      </template>
+
+      <!-- 研习室预约 -->
+      <template v-else>
+        <div class="filter-row">
+          <span class="filter-label">校区</span>
+          <div class="chip-scroll">
+            <button
+              v-for="c in campuses"
+              :key="c.id"
+              type="button"
+              class="f-chip"
+              :class="{ active: campusId === c.id }"
+              @click="selectCampus(c)"
+            >
+              {{ c.name }}
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-row" v-if="floors.length">
+          <span class="filter-label">楼层</span>
+          <div class="chip-scroll">
+            <button
+              v-for="f in floors"
+              :key="f.id"
+              type="button"
+              class="f-chip"
+              :class="{ active: floorId === f.id }"
+              @click="selectFloor(f)"
+            >
+              {{ f.name }}
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-row" v-if="dates.length">
+          <span class="filter-label">日期</span>
+          <div class="chip-scroll">
+            <button
+              v-for="d in dates"
+              :key="d"
+              type="button"
+              class="f-chip"
+              :class="{ active: day === d }"
+              @click="selectDay(d)"
+            >
+              {{ d.slice(5) }}
+            </button>
+          </div>
+        </div>
+
+        <div class="room-grid" v-if="rooms.length">
+          <button
+            v-for="r in rooms"
+            :key="r.id"
+            type="button"
+            class="room-btn"
+            :class="{ active: roomId === r.id }"
+            @click="selectRoom(r)"
+          >
+            {{ r.name }}
+          </button>
+        </div>
+        <div v-else class="state-box"><p>该楼层暂无可预约研习室</p></div>
+
+        <template v-if="roomId && dayInfo">
+          <ion-list-header>
+            <ion-label>时段（开放 {{ formatClock(dayInfo.openBegin) }}-{{ formatClock(dayInfo.openEnd) }}，单次 {{ dayInfo.minMinutes }}-{{ dayInfo.maxMinutes }} 分钟）</ion-label>
+          </ion-list-header>
+          <div class="slot-line">
+            <span v-if="!dayInfo.occupied.length">当日暂无占用</span>
+            <span v-else>已占用：{{ dayInfo.occupied.map((s) => `${formatClock(s.begin)}-${formatClock(s.end)}`).join('、') }}</span>
+          </div>
+
+          <ion-list :inset="true">
+            <ion-item>
+              <ion-label>开始</ion-label>
+              <ion-select interface="popover" v-model="startClock" placeholder="选择开始时间">
+                <ion-select-option v-for="t in timeOptions" :key="`s-${t}`" :value="t">{{ t }}</ion-select-option>
+              </ion-select>
+            </ion-item>
+            <ion-item>
+              <ion-label>结束</ion-label>
+              <ion-select interface="popover" v-model="endClock" placeholder="选择结束时间">
+                <ion-select-option v-for="t in timeOptions" :key="`e-${t}`" :value="t">{{ t }}</ion-select-option>
+              </ion-select>
+            </ion-item>
+            <ion-item>
+              <ion-label position="stacked">申请标题</ion-label>
+              <ion-input v-model="title" placeholder="如：自习"></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-label position="stacked">申请内容</ion-label>
+              <ion-input v-model="content" placeholder="如：个人自习"></ion-input>
+            </ion-item>
+            <ion-item>
+              <ion-label position="stacked">手机号</ion-label>
+              <ion-input v-model="mobile" type="tel" placeholder="联系电话"></ion-input>
+            </ion-item>
+          </ion-list>
+
+          <div class="submit-box">
+            <ion-button expand="block" :disabled="submitting" @click="submit">
+              {{ submitting ? '提交中…' : '提交预约' }}
+            </ion-button>
+            <p class="hint">预约系统仅校内环境可用，经代理出口会被判外网拦截，请确保 space.tongji.edu.cn 直连。</p>
+          </div>
+        </template>
+      </template>
+
+      <ion-toast
+        :is-open="showToast"
+        :message="toastMessage"
+        :duration="3000"
+        @didDismiss="showToast = false"
+      ></ion-toast>
+    </ion-content>
+  </ion-modal>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch } from 'vue';
+import {
+  IonModal,
+  IonHeader,
+  IonToolbar,
+  IonButtons,
+  IonButton,
+  IonIcon,
+  IonTitle,
+  IonSegment,
+  IonSegmentButton,
+  IonLabel,
+  IonContent,
+  IonSpinner,
+  IonList,
+  IonListHeader,
+  IonItem,
+  IonSelect,
+  IonSelectOption,
+  IonInput,
+  IonToast,
+  alertController,
+} from '@ionic/vue';
+import { closeOutline, refreshOutline } from 'ionicons/icons';
+import {
+  LibrarySpaceService,
+  LIBRARY_SPACE_BASE_URL,
+  formatClock,
+  type SpaceTreeNode,
+  type SeminarDayInfo,
+  type MyBooking,
+  type SeatPlace,
+  type SeatSegment,
+  type SeatItem,
+} from '@/services/librarySpace';
+import { openExternalUrl } from '@/services/externalBrowser';
+import { NativeService, ImpactStyle } from '@/services/native';
+
+const props = defineProps<{ isOpen: boolean }>();
+const emit = defineEmits<{ (e: 'dismiss'): void }>();
+
+const segment = ref<'seat' | 'book' | 'mine'>('seat');
+const loading = ref(false);
+const submitting = ref(false);
+const error = ref('');
+const showToast = ref(false);
+const toastMessage = ref('');
+
+const tree = ref<SpaceTreeNode[]>([]);
+const dates = ref<string[]>([]);
+const campusId = ref('');
+const floorId = ref('');
+const roomId = ref('');
+const roomTypeId = ref('');
+const day = ref('');
+const dayInfo = ref<SeminarDayInfo | null>(null);
+const startClock = ref('');
+const endClock = ref('');
+const title = ref('自习');
+const content = ref('个人自习');
+const mobile = ref('');
+const myBookings = ref<MyBooking[]>([]);
+
+// 座位预约状态
+const seatPremises = ref<SeatPlace[]>([]);
+const seatStorey = ref<SeatPlace[]>([]);
+const seatAreaAll = ref<SeatPlace[]>([]);
+const seatPremisesId = ref('');
+const seatFloorId = ref('');
+const seatAreaId = ref('');
+const seatSegments = ref<SeatSegment[]>([]);
+const seatSegmentId = ref('');
+const seats = ref<SeatItem[]>([]);
+const seatId = ref('');
+const seatLoading = ref(false);
+
+const seatFloors = computed(() =>
+  seatStorey.value.filter((f) => f.parentId === seatPremisesId.value)
+);
+const seatAreas = computed(() =>
+  seatAreaAll.value.filter((a) => a.parentId === seatFloorId.value)
+);
+
+const campuses = computed(() => tree.value);
+const floors = computed(
+  () => campuses.value.find((c) => c.id === campusId.value)?.children ?? []
+);
+const rooms = computed(
+  () => floors.value.find((f) => f.id === floorId.value)?.children ?? []
+);
+
+const timeOptions = computed(() => {
+  if (!dayInfo.value) return [];
+  const out: string[] = [];
+  for (let t = dayInfo.value.openBegin; t <= dayInfo.value.openEnd; t += 30 * 60) {
+    out.push(formatClock(t));
+  }
+  return out;
+});
+
+const toast = (msg: string) => {
+  toastMessage.value = msg;
+  showToast.value = true;
+};
+
+const handleDismiss = () => emit('dismiss');
+
+const openExternal = async () => {
+  await openExternalUrl(`${LIBRARY_SPACE_BASE_URL}/`);
+};
+
+const loadDayInfo = async () => {
+  if (!roomId.value || !day.value) return;
+  dayInfo.value = await LibrarySpaceService.fetchSeminarDay(roomId.value, campusId.value, day.value);
+};
+
+const loadSeats = async () => {
+  const seg = seatSegments.value.find((s) => s.id === seatSegmentId.value);
+  if (!seatAreaId.value || !seg) {
+    seats.value = [];
+    return;
+  }
+  seatLoading.value = true;
+  try {
+    seats.value = await LibrarySpaceService.fetchSeats(seatAreaId.value, seg);
+    if (!seats.value.some((s) => s.id === seatId.value && s.free)) seatId.value = '';
+  } finally {
+    seatLoading.value = false;
+  }
+};
+
+const loadSeatSegments = async () => {
+  seatSegments.value = [];
+  seatSegmentId.value = '';
+  seats.value = [];
+  seatId.value = '';
+  if (!seatAreaId.value) return;
+  seatLoading.value = true;
+  try {
+    seatSegments.value = await LibrarySpaceService.fetchSeatSegments(seatAreaId.value);
+    const first = seatSegments.value.find((s) => s.status === 1) ?? seatSegments.value[0];
+    seatSegmentId.value = first?.id ?? '';
+  } finally {
+    seatLoading.value = false;
+  }
+  await loadSeats();
+};
+
+const applySeatQuickSelect = (
+  data: Awaited<ReturnType<typeof LibrarySpaceService.fetchSeatQuickSelect>>,
+  keepPremises = false
+) => {
+  if (!keepPremises || !seatPremises.value.length) seatPremises.value = data.premises;
+  seatStorey.value = data.storey;
+  seatAreaAll.value = data.area;
+  const floor = seatFloors.value[0];
+  seatFloorId.value = floor?.id ?? '';
+  const area = seatAreas.value.find((a) => a.free > 0) ?? seatAreas.value[0];
+  seatAreaId.value = area?.id ?? '';
+};
+
+const reloadSeat = async () => {
+  const data = await LibrarySpaceService.fetchSeatQuickSelect();
+  const jiading = data.premises.find((p) => p.name.includes('嘉定')) ?? data.premises[0];
+  seatPremisesId.value = jiading?.id ?? '';
+  if (jiading) {
+    const scoped = await LibrarySpaceService.fetchSeatQuickSelect(jiading.id);
+    seatPremises.value = data.premises;
+    applySeatQuickSelect(scoped, true);
+  } else {
+    applySeatQuickSelect(data);
+  }
+  await loadSeatSegments();
+};
+
+const selectSeatPremises = async (p: SeatPlace) => {
+  seatPremisesId.value = p.id;
+  try {
+    applySeatQuickSelect(await LibrarySpaceService.fetchSeatQuickSelect(p.id), true);
+    await loadSeatSegments();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err));
+  }
+};
+
+const selectSeatFloor = (f: SeatPlace) => {
+  seatFloorId.value = f.id;
+  const area = seatAreas.value.find((a) => a.free > 0) ?? seatAreas.value[0];
+  seatAreaId.value = area?.id ?? '';
+  void loadSeatSegments().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const selectSeatArea = (a: SeatPlace) => {
+  seatAreaId.value = a.id;
+  void loadSeatSegments().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const selectSeatSegment = (s: SeatSegment) => {
+  seatSegmentId.value = s.id;
+  seatId.value = '';
+  void loadSeats().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const submitSeat = async () => {
+  if (!seatId.value || !seatSegmentId.value) return toast('请选择空闲座位');
+  submitting.value = true;
+  try {
+    await NativeService.impact(ImpactStyle.Light);
+    toast(await LibrarySpaceService.bookSeat(seatId.value, seatSegmentId.value));
+    segment.value = 'mine';
+    await reload();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err));
+  } finally {
+    submitting.value = false;
+  }
+};
+
+const reload = async () => {
+  loading.value = true;
+  error.value = '';
+  try {
+    if (segment.value === 'mine') {
+      myBookings.value = await LibrarySpaceService.fetchMyBookings();
+    } else if (segment.value === 'seat') {
+      await reloadSeat();
+    } else {
+      const [t, d] = await Promise.all([
+        LibrarySpaceService.fetchSeminarTree(),
+        LibrarySpaceService.fetchSeminarDates(),
+      ]);
+      tree.value = t;
+      dates.value = d;
+      if (!day.value && d.length) day.value = d[0];
+      const jiading = t.find((c) => c.name.includes('嘉定')) ?? t[0];
+      if (jiading && !campusId.value) selectCampus(jiading, false);
+      await loadDayInfo();
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    loading.value = false;
+  }
+};
+
+const selectCampus = (c: SpaceTreeNode, reloadDay = true) => {
+  campusId.value = c.id;
+  const floor = c.children[0];
+  floorId.value = floor?.id ?? '';
+  const room = floor?.children[0];
+  roomId.value = room?.id ?? '';
+  roomTypeId.value = room?.typeId ?? '';
+  if (reloadDay) void loadDayInfo().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const selectFloor = (f: SpaceTreeNode) => {
+  floorId.value = f.id;
+  const room = f.children[0];
+  roomId.value = room?.id ?? '';
+  roomTypeId.value = room?.typeId ?? '';
+  void loadDayInfo().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const selectRoom = (r: SpaceTreeNode) => {
+  roomId.value = r.id;
+  roomTypeId.value = r.typeId ?? '';
+  void loadDayInfo().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const selectDay = (d: string) => {
+  day.value = d;
+  void loadDayInfo().catch((e) => toast(String(e?.message ?? e)));
+};
+
+const onSegmentChange = (event: CustomEvent) => {
+  segment.value = event.detail.value as 'seat' | 'book' | 'mine';
+  void reload();
+};
+
+const submit = async () => {
+  if (!startClock.value || !endClock.value) return toast('请选择开始与结束时间');
+  if (endClock.value <= startClock.value) return toast('结束时间须晚于开始时间');
+  if (!title.value.trim() || !content.value.trim()) return toast('请填写申请标题与内容');
+  if (!mobile.value.trim()) return toast('请填写手机号');
+  submitting.value = true;
+  try {
+    await NativeService.impact(ImpactStyle.Light);
+    const msg = await LibrarySpaceService.bookSeminar({
+      roomId: roomId.value,
+      day: day.value,
+      startClock: startClock.value,
+      endClock: endClock.value,
+      title: title.value.trim(),
+      content: content.value.trim(),
+      mobile: mobile.value.trim(),
+      single: roomTypeId.value === '2',
+    });
+    toast(msg);
+    segment.value = 'mine';
+    await reload();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err));
+  } finally {
+    submitting.value = false;
+  }
+};
+
+// 座位记录 status 1/2/9 可取消（官方前端同条件）；研习室保持原行为。
+const canCancel = (b: MyBooking) =>
+  b.kind === 'seminar' || (b.kind === 'seat' && ['1', '2', '9'].includes(b.status));
+
+const confirmCancel = async (b: MyBooking) => {
+  const alert = await alertController.create({
+    header: '取消预约',
+    message: `取消「${b.name}」的预约？`,
+    buttons: [
+      { text: '保留', role: 'cancel' },
+      {
+        text: '取消预约',
+        role: 'destructive',
+        handler: async () => {
+          try {
+            toast(
+              b.kind === 'seat'
+                ? await LibrarySpaceService.cancelSeat(b.id)
+                : await LibrarySpaceService.cancelSeminar(b.id)
+            );
+            await reload();
+          } catch (err) {
+            toast(err instanceof Error ? err.message : String(err));
+          }
+        },
+      },
+    ],
+  });
+  await alert.present();
+};
+
+watch(
+  () => props.isOpen,
+  (open) => {
+    if (open) void reload();
+  }
+);
+</script>
+
+<style scoped>
+.state-box {
+  margin: 48px 24px;
+  text-align: center;
+  color: var(--tj-text-muted);
+}
+.error-text {
+  color: var(--ion-color-danger);
+  line-height: 1.6;
+}
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 0;
+}
+.filter-label {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tj-text-secondary);
+}
+.chip-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+.f-chip {
+  flex-shrink: 0;
+  border: 1px solid var(--tj-border-subtle);
+  background: var(--tj-surface-subtle);
+  color: var(--tj-text-secondary);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.f-chip.active {
+  background: var(--ion-color-primary);
+  border-color: var(--ion-color-primary);
+  color: #fff;
+}
+.room-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  padding: 14px 16px 4px;
+}
+.room-btn {
+  border: 1px solid var(--tj-border-subtle);
+  background: var(--ion-card-background);
+  color: var(--tj-text-primary);
+  border-radius: 10px;
+  padding: 12px 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.room-btn.active {
+  border-color: var(--ion-color-primary);
+  background: var(--tj-primary-soft-bg);
+  color: var(--tj-primary-soft-text);
+  font-weight: 700;
+}
+.seat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px;
+  padding: 4px 16px;
+}
+.seat-btn {
+  border: 1px solid var(--tj-border-subtle);
+  background: var(--ion-card-background);
+  color: var(--tj-text-primary);
+  border-radius: 8px;
+  padding: 8px 2px;
+  font-size: 13px;
+}
+.seat-btn.active {
+  border-color: var(--ion-color-primary);
+  background: var(--tj-primary-soft-bg);
+  color: var(--tj-primary-soft-text);
+  font-weight: 700;
+}
+.seat-btn.taken {
+  opacity: 0.35;
+  text-decoration: line-through;
+}
+.slot-line {
+  padding: 0 16px 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--tj-text-secondary);
+}
+.submit-box {
+  padding: 16px;
+}
+.hint {
+  font-size: 12px;
+  color: var(--tj-text-muted);
+  text-align: center;
+}
+</style>
