@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TJLoader — 同济校园服务聚合应用</title>
+<meta name="description" content="TJLoader 是开源的同济大学校园服务聚合应用：课表、考试、成绩、空教室、图书馆座位与研习室预约、校园服务入口。无后端，数据只在设备与校内系统之间流动。">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #5a5a5a;
+    --border: #e2e2e2;
+    --accent: #1d4e89;
+    --card: #f7f8fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121417;
+      --fg: #e8e9eb;
+      --muted: #a3a8b0;
+      --border: #2a2e35;
+      --accent: #7fb2e5;
+      --card: #1a1d22;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    line-height: 1.65;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  header { text-align: center; margin-bottom: 40px; }
+  header img { width: 96px; height: 96px; border-radius: 22px; }
+  h1 { font-size: 2rem; margin: 16px 0 8px; }
+  .tagline { color: var(--muted); margin: 0 0 20px; }
+  .actions a {
+    display: inline-block;
+    margin: 0 6px 8px;
+    padding: 8px 20px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .actions a.primary { background: var(--accent); color: var(--bg); }
+  h2 {
+    font-size: 1.2rem;
+    margin: 36px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  ul { padding-left: 1.3em; margin: 8px 0; }
+  li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--muted); font-weight: 600; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+    background: var(--card);
+    padding: 1px 5px;
+    border-radius: 4px;
+    word-break: break-all;
+  }
+  a { color: var(--accent); }
+  footer {
+    margin-top: 48px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-align: center;
+  }
+  @media (max-width: 560px) {
+    main { padding-top: 32px; }
+    th:first-child, td:first-child { white-space: nowrap; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="TJLoader 图标">
+    <h1>TJLoader</h1>
+    <p class="tagline">同济大学校园服务聚合应用：课表、考试、成绩、空教室、图书馆预约与校园服务入口收进一个 App。无后端，数据只在设备与 <code>*.tongji.edu.cn</code> 之间流动。</p>
+    <div class="actions">
+      <a class="primary" href="https://github.com/UesugiKou/TJLoader/releases">下载</a>
+      <a href="https://github.com/UesugiKou/TJLoader">GitHub 仓库</a>
+    </div>
+  </header>
+
+  <h2>功能</h2>
+  <ul>
+    <li><strong>课表</strong>：周视图/列表视图、历史学期、下一节课、同步到系统日历、导出 .ics 与图片</li>
+    <li><strong>考试与成绩</strong>：考试安排同步到系统日历；成绩查询与 GPA 试算</li>
+    <li><strong>空教室</strong>：按校区/教学楼/节次查占用与空闲</li>
+    <li><strong>图书馆预约</strong>：座位与研习室原生预约、我的预约与取消（仅校内网络可用，代理需对 <code>space.tongji.edu.cn</code> 直连）</li>
+    <li><strong>校园服务</strong>：关键网址与服务目录，外部浏览器打开；课程回放（Look / V 云媒体）快捷入口</li>
+    <li>每周自动同步、上课提醒、应用内更新检查</li>
+  </ul>
+
+  <h2>下载</h2>
+  <p>去 <a href="https://github.com/UesugiKou/TJLoader/releases">GitHub Releases</a> 下载，Nightly 预发布为滚动最新构建。请只从本仓库 Releases 获取安装包。</p>
+  <table>
+    <tr><th>平台</th><th>产物</th><th>说明</th></tr>
+    <tr><td>Android</td><td><code>TJLoader-release.apk</code></td><td>正式签名，直接安装，可覆盖升级；<code>TJLoader-debug.apk</code> 为调试版</td></tr>
+    <tr><td>iOS</td><td><code>tjloader-unsigned.ipa</code></td><td>未签名，需 SideStore / AltStore 等重签安装</td></tr>
+    <tr><td>Linux</td><td>AppImage / rpm</td><td>未签名</td></tr>
+    <tr><td>Windows</td><td>NSIS 安装包</td><td>未签名，SmartScreen 会提示</td></tr>
+    <tr><td>macOS</td><td>dmg（arm64 / x64）</td><td>未签名未公证，需右键打开</td></tr>
+  </table>
+
+  <h2>安全边界</h2>
+  <ul>
+    <li>没有后端，不经过第三方服务器；不接同济开放平台 API，只替代浏览器访问校内系统并解析展示。</li>
+    <li>账号密码只存本机系统钥匙串级加密存储（iOS 钥匙串 / Android 密钥库 / 桌面 safeStorage），保存后不可查看；会话 Cookie 只存本机，均不上传、不进日志。</li>
+    <li>程序化登录在端侧完成；撞上验证码/二次认证时提示稍后重试，无应用内手动登录通道。</li>
+  </ul>
+
+  <h2>说明</h2>
+  <ul>
+    <li>本项目不回应美化（UI/视觉）类需求，界面以功能可用为准。</li>
+    <li>桌面端未经真实系统测试，仅提供 Electron 打包产物，不做打包以外的维护。</li>
+    <li>本站为项目官网，不再托管 Web 版应用。</li>
+  </ul>
+
+  <footer>
+    TJLoader 以 <a href="https://github.com/UesugiKou/TJLoader/blob/main/LICENSE">GPLv3</a> 开源 · <a href="https://github.com/UesugiKou/TJLoader">github.com/UesugiKou/TJLoader</a>
+  </footer>
+</main>
+</body>
+</html>
