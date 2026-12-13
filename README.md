@@ -54,6 +54,11 @@ npm run cap:sync   # 同步产物到原生工程
 
 发版与部署说明见 [docs/release-channels.md](docs/release-channels.md)、[docs/version-deploy.md](docs/version-deploy.md)；桌面端见 [docs/desktop-electron.md](docs/desktop-electron.md)。
 
+## 说明
+
+- 本项目不回应美化（UI/视觉）类需求，界面以功能可用为准。
+- 桌面端未经真实系统测试，仅提供 Electron 打包产物，不做打包以外的维护。
+
 ## 协议
 
 [GPLv3](LICENSE)：可自由使用、分享与修改，衍生作品须以相同协议开源。
