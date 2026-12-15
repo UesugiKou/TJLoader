@@ -373,7 +373,11 @@ export class Tongji1SystemParser extends BaseCampusParser {
   /**
    * 防御性解析周次字段：
    * 支持数字数组、"[1-8]"、"[2-16双]"、"[1-4,16]"、"[1-4, 16]"、"[1,3,5,7,9]"、"[16]"、
-   * "1-8,10-16"、"1-15(单)"、"2-16(双)"、"第1-16周" 等格式
+   * "1-8,10-16"、"1-15(单)"、"2-16(双)"、"第1-16周" 等格式；
+   * 另兼容 2026-12-16 单双周问题排查时补的变体：位掩码串（"101010..."，
+   * 第 i 位为 1 表示第 i+1 周上课，教务系统常见编码，旧逻辑解析失败后
+   * 回退 1-16 全部周，单双周课因此每周都出现）、en/em dash 与全角数字、
+   * 整体单/双后缀（"1-8,10-16(单)" 的单作用于全部段）、"单周1-16" 前缀。
    */
   public parseWeeksExpression(raw: unknown): number[] {
     if (Array.isArray(raw)) {
@@ -383,22 +387,60 @@ export class Tongji1SystemParser extends BaseCampusParser {
       return Array.from(new Set(nums)).sort((a, b) => a - b);
     }
 
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 30) {
+      return [raw];
+    }
+
     if (typeof raw !== 'string' || !raw.trim()) {
       return [];
     }
 
+    // 位掩码串：纯 0/1 且长度 >= 8（如单周课 "1010101010101010"）。
+    // 必须在通用解析前拦截，否则会被当成单个大数字丢弃并回退全部周。
+    const compact = raw.replace(/[\s\[\]【】]/g, '');
+    if (/^[01]{8,30}$/.test(compact) && compact.includes('1')) {
+      const weeks: number[] = [];
+      for (let i = 0; i < compact.length; i++) {
+        if (compact[i] === '1') weeks.push(i + 1);
+      }
+      return weeks;
+    }
+
     const cleaned = this.cleanText(raw)
+      .replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10))
       .replace(/[\[\]【】]/g, '')
       .replace(/第/g, '')
       .replace(/周/g, '')
-      .replace(/[，、；;]/g, ',');
+      .replace(/[，、；;]/g, ',')
+      .replace(/[–—－]/g, '-');
+
+    // 整体单/双标记：如 "1-8,10-16(单)"、"单1-16"、"(双)2-16"，
+    // 且各段自身没有单/双标记时，作用于全部段。
+    const segments = cleaned.split(',').map((s) => s.trim()).filter(Boolean);
+    const segHasParity = segments.map(
+      (s) => s.includes('单') || s.includes('双') || /\b(odd|even)\b/i.test(s)
+    );
+    const globalOdd =
+      !segHasParity.every(Boolean) &&
+      (/(^|[(（])单([)）]|$)/.test(cleaned) || /单\s*$/.test(cleaned) || /^单/.test(cleaned));
+    const globalEven =
+      !segHasParity.every(Boolean) &&
+      (/(^|[(（])双([)）]|$)/.test(cleaned) || /双\s*$/.test(cleaned) || /^双/.test(cleaned));
 
     const result = new Set<number>();
-    const segments = cleaned.split(',').map((s) => s.trim()).filter(Boolean);
 
-    for (const seg of segments) {
-      const isOdd = seg.includes('单') || /\bodd\b/i.test(seg);
-      const isEven = seg.includes('双') || /\beven\b/i.test(seg);
+    segments.forEach((seg, idx) => {
+      let isOdd = seg.includes('单') || /\bodd\b/i.test(seg);
+      let isEven = seg.includes('双') || /\beven\b/i.test(seg);
+      if (!segHasParity[idx]) {
+        if (globalOdd && !globalEven) isOdd = true;
+        if (globalEven && !globalOdd) isEven = true;
+      }
+      // 同段同时含单和双（如 "1-16单/双"）视为每周都上，不做奇偶过滤
+      if (isOdd && isEven) {
+        isOdd = false;
+        isEven = false;
+      }
       const rangeMatch = seg.match(/(\d+)\s*[-~至]\s*(\d+)/);
 
       if (rangeMatch) {
@@ -416,9 +458,29 @@ export class Tongji1SystemParser extends BaseCampusParser {
           if (w >= 1 && w <= 30) result.add(w);
         }
       }
-    }
+    });
 
     return Array.from(result).sort((a, b) => a - b);
+  }
+
+  /**
+   * 独立单双周标记字段（部分教务接口 weeks 只给范围、单双另字段）：
+   * 识别 slot/item 上的 weekType/oddEven/dsz/singleDouble/parity 等，
+   * 值可为 单/双/odd/even/1（单）/2（双）。返回 'odd' | 'even' | null。
+   */
+  public parseParityFlag(...sources: Array<Record<string, unknown> | null | undefined>): 'odd' | 'even' | null {
+    const keys = ['weekType', 'oddEven', 'dsz', 'singleDouble', 'parity', 'weekParity', 'isOddWeek'];
+    for (const src of sources) {
+      if (!src || typeof src !== 'object') continue;
+      for (const key of keys) {
+        const v = src[key];
+        if (v === undefined || v === null || v === '') continue;
+        const s = String(v).trim().toLowerCase();
+        if (s.includes('单') || s === 'odd' || s === '1' || s === 'true') return 'odd';
+        if (s.includes('双') || s === 'even' || s === '2' || s === 'false') return 'even';
+      }
+    }
+    return null;
   }
 
   /**
@@ -921,7 +983,11 @@ export class Tongji1SystemParser extends BaseCampusParser {
         const dayOfWeek = this.normalizeDayOfWeek(row.weekday ?? 1);
         const sec = this.parseSectionRange(row.sectionRange) ?? { startSection: 1, endSection: 2 };
         const parsedWeeks = this.parseWeeksExpression(row.weekRange);
-        const weeks = parsedWeeks.length > 0 ? parsedWeeks : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        const parity = this.parseParityFlag(row);
+        const parityWeeks = parity
+          ? parsedWeeks.filter((w) => (parity === 'odd' ? w % 2 === 1 : w % 2 === 0))
+          : parsedWeeks;
+        const weeks = parityWeeks.length > 0 ? parityWeeks : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
         const location = this.cleanText(row.location ?? '') || '未定地点';
         const campus = meta?.campus || this.normalizeCampus(row.campus, location);
@@ -1079,7 +1145,11 @@ export class Tongji1SystemParser extends BaseCampusParser {
           item.weeks ??
           item.weeksStr;
         const parsedWeeks = this.parseWeeksExpression(rawWeeks);
-        const weeks = parsedWeeks.length > 0 ? parsedWeeks : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        const parity = this.parseParityFlag(slot, item);
+        const parityWeeks = parity
+          ? parsedWeeks.filter((w) => (parity === 'odd' ? w % 2 === 1 : w % 2 === 0))
+          : parsedWeeks;
+        const weeks = parityWeeks.length > 0 ? parityWeeks : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
         const location = this.cleanText(
           slot.roomIdI18n ??

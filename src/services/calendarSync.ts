@@ -145,6 +145,59 @@ export class CalendarSyncService {
   }
 
   /**
+   * 从日历事件列表中挑出本应用此前写入的旧事件（纯函数，可单测）。
+   * 判定：事件备注以本应用标记开头（课程 "TJLoader 课程" / 考试
+   * "TJLoader 考试"），或事件位于本应用专用日历内。用户手动建的事件
+   * 备注不带标记、也不在专用日历里，不会被选中。
+   */
+  static selectStaleEventIds(
+    events: Array<{ id: string; description?: string; calendarId?: string }>,
+    marker: string,
+    dedicatedCalendarId?: string | null
+  ): string[] {
+    const ids: string[] = [];
+    for (const ev of events) {
+      if (!ev.id) continue;
+      const byMarker = (ev.description || '').startsWith(marker);
+      const byCalendar =
+        !!dedicatedCalendarId && ev.calendarId === dedicatedCalendarId;
+      if (byMarker || byCalendar) ids.push(ev.id);
+    }
+    return Array.from(new Set(ids));
+  }
+
+  /**
+   * 重导入前清理旧事件：不依赖本地保存的事件 ID（重装/换包后 ID 记录
+   * 丢失时旧事件仍在日历里，旧逻辑删不掉导致每节课重复两份）。
+   * 申请完整日历权限后扫描时间窗内事件，按标记/专用日历挑出本应用
+   * 旧事件删除；权限被拒或扫描失败时回退到仅删本地记录的 ID。
+   */
+  private static async cleanupStaleEvents(
+    marker: string,
+    recordedIds: string[],
+    rangeStart: number,
+    rangeEnd: number,
+    dedicatedCalendarId?: string | null
+  ): Promise<void> {
+    const ids = new Set<string>(recordedIds);
+    try {
+      const { result } = await CapacitorCalendar.requestFullCalendarAccess();
+      if (result === 'granted') {
+        const { result: events } = await CapacitorCalendar.listEventsInRange({
+          startDate: rangeStart,
+          endDate: rangeEnd,
+        });
+        for (const id of this.selectStaleEventIds(events, marker, dedicatedCalendarId)) {
+          ids.add(id);
+        }
+      }
+    } catch {
+      // 扫描失败不阻塞同步，至少删本地记录的 ID
+    }
+    await this.deleteEventsByIds(Array.from(ids));
+  }
+
+  /**
    * 创建单个日程；iOS 上若“仅写入”权限仍被系统拒绝，升级申请完整权限后重试一次。
    */
   private static async createEventWithEscalation(
@@ -241,7 +294,6 @@ export class CalendarSyncService {
     await this.ensureWritePermission();
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
-    await this.deleteEventsByIds(record.courseEventIds);
 
     const calendarId = options.useDedicatedCalendar
       ? await this.getOrCreateDedicatedCalendar(
@@ -249,6 +301,17 @@ export class CalendarSyncService {
           DEDICATED_COURSE_CALENDAR_COLOR
         )
       : null;
+
+    // 清理旧课程事件：本地记录 ID + 扫描标记/专用日历（防重装后重复）
+    const termStartMs = new Date(termStartDate + 'T00:00:00').getTime();
+    const anchor = Number.isFinite(termStartMs) ? termStartMs : Date.now();
+    await this.cleanupStaleEvents(
+      'TJLoader 课程',
+      record.courseEventIds,
+      anchor - 370 * 24 * 3600 * 1000,
+      anchor + 370 * 24 * 3600 * 1000,
+      calendarId
+    );
 
     const occurrences = expandCourseOccurrences(courses, termStartDate);
     const createdIds: string[] = [];
@@ -294,7 +357,6 @@ export class CalendarSyncService {
     await this.ensureWritePermission();
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
-    await this.deleteEventsByIds(record.examEventIds);
 
     const calendarId = options.useDedicatedCalendar
       ? await this.getOrCreateDedicatedCalendar(
@@ -302,6 +364,14 @@ export class CalendarSyncService {
           DEDICATED_EXAM_CALENDAR_COLOR
         )
       : null;
+
+    await this.cleanupStaleEvents(
+      'TJLoader 考试',
+      record.examEventIds,
+      Date.now() - 370 * 24 * 3600 * 1000,
+      Date.now() + 370 * 24 * 3600 * 1000,
+      calendarId
+    );
 
     const createdIds: string[] = [];
     let skipped = 0;
@@ -333,13 +403,14 @@ export class CalendarSyncService {
     return { created: createdIds.length, skipped, failed };
   }
 
-  /** 清除本次 App 已同步到系统日历的全部课程与考试日程（按记录的事件 ID 删除） */
+  /** 清除本应用已同步到系统日历的全部课程与考试日程（记录 ID + 标记扫描） */
   static async clearSyncedEvents(): Promise<{ deleted: number }> {
     const record = await this.getSyncRecord();
-    if (!record) return { deleted: 0 };
-    const ids = [...record.courseEventIds, ...record.examEventIds];
+    const ids = record ? [...record.courseEventIds, ...record.examEventIds] : [];
     if (this.isNativeSyncSupported()) {
-      await this.deleteEventsByIds(ids);
+      const now = Date.now();
+      await this.cleanupStaleEvents('TJLoader 课程', ids, now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000);
+      await this.cleanupStaleEvents('TJLoader 考试', [], now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000);
     }
     await StorageService.remove(SYNC_RECORD_KEY);
     return { deleted: ids.length };

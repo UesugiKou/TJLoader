@@ -956,6 +956,19 @@ async function runTests() {
     'timeBit 字符串与数字星期同样解析（第 5、6 节占用，周一）'
   );
 
+  // 单双周变体（2026-12-16 排查补）：位掩码/整体后缀/前缀/dash/全角/独立标记字段
+  const pw = (raw: unknown) => tj1.parseWeeksExpression(raw);
+  assert(JSON.stringify(pw('1010101010101010')) === JSON.stringify([1, 3, 5, 7, 9, 11, 13, 15]), '位掩码单周解析');
+  assert(JSON.stringify(pw('0101010101010101')) === JSON.stringify([2, 4, 6, 8, 10, 12, 14, 16]), '位掩码双周解析');
+  assert(pw('1-8,10-16(单)').every((w) => w % 2 === 1), '整体单后缀作用于全部段');
+  assert(pw('单周1-16').every((w) => w % 2 === 1) && pw('单周1-16').length === 8, '单周前缀解析');
+  assert(pw('2–16双').every((w) => w % 2 === 0), 'en dash 双周解析');
+  assert(pw('１-１５单').every((w) => w % 2 === 1), '全角数字单周解析');
+  assert(pw('1-16单/双').length === 16, '单/双同段视为每周');
+  assert(tj1.parseParityFlag({ weekType: '单' }) === 'odd', '独立标记 weekType=单');
+  assert(tj1.parseParityFlag({ dsz: 2 }) === 'even', '独立标记 dsz=2 为双');
+  assert(tj1.parseParityFlag({}) === null, '无标记返回 null');
+
   console.log('\n====================================================');
   console.log('   🎉 所有端侧解析器抽象层与安全边界验证全部通过！');
   console.log('====================================================');

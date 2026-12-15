@@ -126,6 +126,7 @@ export function generateScheduleIcs(courses: Course[], options: IcsExportOptions
     'END:VTIMEZONE',
   ];
 
+  const seenIcs = new Set<string>();
   for (const course of courses) {
     if (!course.weeks || course.weeks.length === 0) continue;
     const dayOfWeek = course.dayOfWeek; // 1 (Mon) .. 7 (Sun)
@@ -135,6 +136,9 @@ export function generateScheduleIcs(courses: Course[], options: IcsExportOptions
     const endTimeStr = course.endTime || TONGJI_SECTION_TIMES[course.endSection]?.end || '09:40';
 
     for (const week of course.weeks) {
+      const dedupeKey = `${course.name}|${week}|${dayOfWeek}|${startTimeStr}|${endTimeStr}|${course.location || ''}`;
+      if (seenIcs.has(dedupeKey)) continue;
+      seenIcs.add(dedupeKey);
       // 计算该周对应这天相对开学周一的天数偏移
       // 开学第 1 周周一偏移量为 0 天
       const daysOffset = (week - 1) * 7 + (dayOfWeek - 1);
@@ -322,6 +326,9 @@ export function expandCourseOccurrences(
   }
 
   const occurrences: CourseOccurrence[] = [];
+  // 同名同日同时段同地点的重复课程记录（接口重复槽位/缓存合并残留）
+  // 只展开一份，避免系统日历里每节课出现两条完全相同的事件。
+  const seen = new Set<string>();
   for (const course of courses) {
     if (!course.weeks || course.weeks.length === 0) continue;
     const dayOfWeek = course.dayOfWeek;
@@ -333,6 +340,9 @@ export function expandCourseOccurrences(
       course.endTime || TONGJI_SECTION_TIMES[course.endSection]?.end || '09:35';
 
     for (const week of course.weeks) {
+      const dedupeKey = `${course.name}|${week}|${dayOfWeek}|${startTimeStr}|${endTimeStr}|${course.location || ''}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
       const daysOffset = (week - 1) * 7 + (dayOfWeek - 1);
       const eventDate = new Date(startDate.getTime());
       eventDate.setDate(eventDate.getDate() + daysOffset);

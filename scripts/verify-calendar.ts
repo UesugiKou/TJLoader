@@ -390,6 +390,30 @@ async function testCalendarAndServices() {
   }
   console.log(`✅ Passed: 课前提醒窗口/提前时间/数量上限/id 稳定性/过期过滤全部正确\n`);
 
+  // 重复课程记录展开去重 + 旧事件清理挑选（2026-12-16 重复导入修复）
+  const dupCourse: Course = {
+    id: 'dup1', name: '高等数学', location: '教学南楼 201', campus: '四平路校区',
+    teacher: '李华', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 3, 5],
+  };
+  const dupOcc = expandCourseOccurrences([dupCourse, { ...dupCourse, id: 'dup2' }], '2026-02-23');
+  if (dupOcc.length !== 3) throw new Error(`重复课程记录应只展开 3 次，实际 ${dupOcc.length}`);
+  const dupIcs = generateScheduleIcs([dupCourse, { ...dupCourse, id: 'dup2' }], { termStartDate: '2026-02-23' });
+  if ((dupIcs.match(/BEGIN:VEVENT/g) || []).length !== 3) throw new Error('.ics 重复课程应只生成 3 个事件');
+  const stale = CalendarSyncService.selectStaleEventIds(
+    [
+      { id: 'a', description: 'TJLoader 课程 · 第 1 周', calendarId: 'cal1' },
+      { id: 'b', description: '自己建的事件', calendarId: 'cal1' },
+      { id: 'c', description: '', calendarId: 'dedicated' },
+      { id: 'd', description: 'TJLoader 考试', calendarId: 'cal1' },
+    ],
+    'TJLoader 课程',
+    'dedicated'
+  );
+  if (JSON.stringify(stale.sort()) !== JSON.stringify(['a', 'c'])) {
+    throw new Error(`旧事件挑选应为 a,c，实际 ${stale}`);
+  }
+  console.log('✅ Passed: 重复展开去重与旧事件标记清理挑选正确\n');
+
   console.log('====================================================');
   console.log('   🎉 课表日历导出与校园业务服务功能验证全部通过！');
   console.log('====================================================');
