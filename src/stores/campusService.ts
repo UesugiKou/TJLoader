@@ -3,6 +3,7 @@ import { StorageService } from '@/services/storage';
 import { CampusSyncService } from '@/services/campusSync';
 import { parserRegistry } from '@/parsers';
 import { normalizeTermName, termKeysMatch } from '@/utils/termOptions';
+import { sortCampuses, sortBuildingsByCampus } from '@/utils/classroomFilter';
 import type { ExamSchedule, EmptyClassroom, ScheduleTermOption } from '@/types/campus';
 
 export interface ExamWithMeta extends ExamSchedule {
@@ -144,7 +145,7 @@ export const useCampusServiceStore = defineStore('campusService', {
      */
     availableCampuses: (state): string[] => {
       const campuses = Array.from(new Set(state.classrooms.map((c) => c.campus).filter(Boolean)));
-      return ['all', ...campuses];
+      return ['all', ...sortCampuses(campuses)];
     },
 
     /**
@@ -155,7 +156,16 @@ export const useCampusServiceStore = defineStore('campusService', {
         ? state.classrooms
         : state.classrooms.filter((c) => c.campus === state.selectedCampus);
 
-      const buildings = Array.from(new Set(filtered.map((c) => c.building).filter(Boolean)));
+      const campusByBuilding = new Map<string, Set<string>>();
+      for (const room of filtered) {
+        if (!room.building) continue;
+        const set = campusByBuilding.get(room.building) ?? new Set<string>();
+        if (room.campus) set.add(room.campus);
+        campusByBuilding.set(room.building, set);
+      }
+      const buildings = sortBuildingsByCampus(
+        Array.from(campusByBuilding, ([building, campuses]) => ({ building, campuses }))
+      ).map((e) => e.building);
       return ['all', ...buildings];
     },
 
@@ -344,7 +354,16 @@ export const useCampusServiceStore = defineStore('campusService', {
 
     setCampusFilter(campus: string) {
       this.selectedCampus = campus;
-      this.selectedBuilding = 'all';
+      // 已选教学楼不属于新校区时重置为全部；属于则保留
+      if (
+        campus !== 'all' &&
+        this.selectedBuilding !== 'all' &&
+        !this.classrooms.some(
+          (c) => c.campus === campus && c.building === this.selectedBuilding
+        )
+      ) {
+        this.selectedBuilding = 'all';
+      }
     },
 
     setBuildingFilter(building: string) {

@@ -424,6 +424,31 @@ async function testFeatures() {
   check('校区筛选剩 1 间', campusStore.filteredClassrooms.length === 1 && campusStore.filteredClassrooms[0].roomName === 'B201');
   campusStore.resetClassroomFilters();
   check('重置后恢复 4 间', campusStore.filteredClassrooms.length === 4);
+  // 校区固定顺序四平路→嘉定→沪西；教学楼按校区分组
+  campusStore.$patch({
+    classrooms: [
+      ...campusStore.classrooms,
+      { id: 'C5', roomName: 'D401', campus: '沪西校区', building: '沪西楼', week: 5, weekdays: [1], availableSections: [1], highlightedSections: [], isAvailable: true },
+    ],
+  });
+  check('校区顺序四平路→嘉定→沪西',
+    JSON.stringify(campusStore.availableCampuses) ===
+      JSON.stringify(['all', '四平路校区', '嘉定校区', '沪西校区']),
+    `实际 ${campusStore.availableCampuses.join(',')}`);
+  check('教学楼按校区分组排列（四平教学楼→嘉定安楼/博楼→沪西楼）',
+    JSON.stringify(campusStore.availableBuildings) ===
+      JSON.stringify(['all', '教学楼', '安楼', '博楼', '沪西楼']),
+    `实际 ${campusStore.availableBuildings.join(',')}`);
+  // 选中校区后教学楼只显示该校区；已选楼不属于新校区重置、属于保留
+  campusStore.setBuildingFilter('博楼');
+  campusStore.setCampusFilter('四平路校区');
+  check('切换校区后不属于该校区的教学楼重置为全部', campusStore.selectedBuilding === 'all');
+  check('选中校区后教学楼只显示该校区',
+    JSON.stringify(campusStore.availableBuildings) === JSON.stringify(['all', '教学楼']));
+  campusStore.setBuildingFilter('教学楼');
+  campusStore.setCampusFilter('all');
+  check('切回全部校区保留已选教学楼', campusStore.selectedBuilding === '教学楼');
+  campusStore.resetClassroomFilters();
   console.log('');
 
   // ---------- 功能 4：成绩/考试 JSON 迁移（getMyGrades / getStudentListPage） ----------

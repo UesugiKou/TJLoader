@@ -206,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   IonModal,
   IonHeader,
@@ -234,10 +234,13 @@ import {
   schoolOutline,
 } from 'ionicons/icons';
 import { useCampusServiceStore } from '@/stores/campusService';
+import { useScheduleStore } from '@/stores/schedule';
+import { currentWeekNumber } from '@/utils/nextClass';
+import { sortBuildingsByCampus } from '@/utils/classroomFilter';
 import { NativeService, ImpactStyle } from '@/services/native';
 import type { EmptyClassroom } from '@/types/campus';
 
-defineProps<{
+const props = defineProps<{
   isOpen: boolean;
 }>();
 
@@ -246,6 +249,7 @@ const emit = defineEmits<{
 }>();
 
 const campusStore = useCampusServiceStore();
+const scheduleStore = useScheduleStore();
 const filtersOpen = ref(true);
 
 const pageTotal = computed(
@@ -274,9 +278,9 @@ const buildingOptions = computed(() => {
     if (room.campus) set.add(room.campus);
     campusByBuilding.set(room.building, set);
   }
-  return Array.from(campusByBuilding.entries())
-    .sort(([a], [b]) => a.localeCompare(b, 'zh-Hans-CN'))
-    .map(([building, campuses]) => ({
+  return sortBuildingsByCampus(
+    Array.from(campusByBuilding, ([building, campuses]) => ({ building, campuses }))
+  ).map(({ building, campuses }) => ({
       value: building,
       label:
         campusStore.selectedCampus === 'all' && campuses.size > 1
@@ -304,12 +308,23 @@ const sectionBandLabel = (room: EmptyClassroom): string => {
   return `占用节次 ${occupied.length ? occupied.join('、') : '无'}；空闲节次 ${free.length ? free.join('、') : '无'}`;
 };
 
-onMounted(async () => {
-  // 无缓存时直接强制同步（非强制加载只读缓存，首次打开会一直是空）。
-  if (campusStore.classrooms.length === 0) {
-    await campusStore.loadClassrooms(true);
-  }
-});
+// 打开即按当前教学周 + 今天查询（termStartDate 推算，学期外钳制到首/末周），可再改选。
+watch(
+  () => props.isOpen,
+  async (open) => {
+    if (!open) return;
+    const week = Math.min(
+      Math.max(currentWeekNumber(scheduleStore.termStartDate, new Date()), 1),
+      scheduleStore.totalWeeks
+    );
+    campusStore.setWeekFilter(week);
+    // 星期默认今天（周日=7），仍可改选
+    const today = new Date().getDay();
+    campusStore.setWeekdayFilter(today === 0 ? 7 : today);
+    await campusStore.loadClassrooms(true, week);
+  },
+  { immediate: true }
+);
 
 const formatWeekdays = (days: number[]): string => {
   const names = ['', '一', '二', '三', '四', '五', '六', '日'];
