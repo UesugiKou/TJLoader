@@ -570,17 +570,6 @@
         </ion-header>
 
         <ion-content class="ion-padding">
-          <ion-list lines="inset">
-            <ion-item>
-              <ion-label position="stacked">学期第 1 周周一</ion-label>
-              <ion-input v-model="exportTermStartDate" placeholder="例如: 2026-09-14"></ion-input>
-            </ion-item>
-            <ion-item>
-              <ion-label position="stacked">日历名称</ion-label>
-              <ion-input v-model="exportCalendarName" placeholder="同济大学课程表"></ion-input>
-            </ion-item>
-          </ion-list>
-
           <ion-item-divider class="ion-margin-top">
             <ion-label>导入课程选择（{{ selectedImportGroupCount }}/{{ importGroups.length }} 门）</ion-label>
             <ion-button slot="end" fill="clear" size="small" @click="handleSelectAllImportCourses">
@@ -623,15 +612,23 @@
           <ion-segment
             class="ion-margin-top"
             :value="imageExportMode"
-            @ionChange="imageExportMode = $event.detail.value === 'combined' ? 'combined' : 'current'"
+            @ionChange="imageExportMode = $event.detail.value === 'combined' ? 'combined' : 'week'"
           >
-            <ion-segment-button value="current">
-              <ion-label>当前周</ion-label>
+            <ion-segment-button value="week">
+              <ion-label>指定周</ion-label>
             </ion-segment-button>
             <ion-segment-button value="combined">
-              <ion-label>全学期联表</ion-label>
+              <ion-label>联表</ion-label>
             </ion-segment-button>
           </ion-segment>
+          <ion-item v-if="imageExportMode === 'week'" lines="none">
+            <ion-label>周次</ion-label>
+            <ion-select v-model="imageExportWeek" interface="popover">
+              <ion-select-option v-for="w in scheduleStore.totalWeeks" :key="w" :value="w">
+                第 {{ w }} 周
+              </ion-select-option>
+            </ion-select>
+          </ion-item>
           <ion-button
             expand="block"
             color="tertiary"
@@ -660,7 +657,7 @@
                 @ionChange="handleDedicatedCalendarToggle($event.detail.checked)"
               ></ion-toggle>
             </ion-item>
-            <template v-if="useDedicatedCalendar">
+            <template>
               <ion-item lines="none" class="dedicated-toggle-item">
                 <ion-label position="stacked">课程日历名称</ion-label>
                 <ion-input
@@ -780,6 +777,8 @@ import {
   IonInput,
   IonToggle,
   IonCheckbox,
+  IonSelect,
+  IonSelectOption,
   IonToast,
 } from '@ionic/vue';
 import {
@@ -907,19 +906,17 @@ const assessmentCount = computed(
 // 弹窗与详情状态
 const selectedCourse = ref<Course | null>(null);
 const showExportModal = ref(false);
-// 导出/日历同步/提醒展开用的学期第 1 周周一：必须与应用内周次推算同源
-// （scheduleStore.termStartDate，来自服务端 beginDay）。此前写死 2026-09-07，
-// 比真实第 1 周（2026-09-14）早一周，系统日历里单双周全部反了。
-const exportTermStartDate = ref(scheduleStore.termStartDate);
-watch(
-  () => scheduleStore.termStartDate,
-  (v) => {
-    exportTermStartDate.value = v;
-  }
-);
-const exportCalendarName = ref('同济大学课程表');
-// 课表图片导出范围：当前周 / 全学期联表（按课程集合归并分表拼接）
-const imageExportMode = ref<'current' | 'combined'>('current');
+// 导出/日历同步/提醒展开用的学期第 1 周周一直接取 scheduleStore.termStartDate
+// （来自服务端 beginDay），不提供手填；未同步到真实值时提示先同步课表。
+const requireTermStart = (): boolean => {
+  if (scheduleStore.termStartDateKnown) return true;
+  toastMessage.value = '请先同步课表';
+  showToast.value = true;
+  return false;
+};
+// 课表图片导出范围：指定周单张 / 联表（按渲染内容归并分表拼接）
+const imageExportMode = ref<'week' | 'combined'>('week');
+const imageExportWeek = ref(1);
 // 是否写入专用日历（TJLoader 课表 / TJLoader 考试），默认关闭；开启后首次同步会申请完整日历权限
 const useDedicatedCalendar = ref(false);
 // 自定义专用日历名称（课程/考试分别可改，持久化，默认 TJLoader 课表/考试）
@@ -959,6 +956,10 @@ const openExportModal = async () => {
   courseCalendarTitle.value = titles.courseTitle;
   examCalendarTitle.value = titles.examTitle;
   excludedCourseKeys.value = await CalendarSyncService.getExcludedCourseKeys();
+  imageExportWeek.value = Math.min(
+    Math.max(currentWeekNumber(scheduleStore.termStartDate, new Date()), 1),
+    scheduleStore.totalWeeks
+  );
   classReminderEnabled.value = await ReminderService.getEnabled();
   dndReminderEnabled.value = await DndReminderService.getEnabled();
   showExportModal.value = true;
@@ -997,6 +998,7 @@ const handleSelectAllImportCourses = async () => {
 
 const handleClassReminderToggle = async (enabled: boolean) => {
   if (enabled) {
+    if (!requireTermStart()) return;
     if (!ReminderService.isSupported()) {
       toastMessage.value = '课前提醒仅在 App 内可用';
       showToast.value = true;
@@ -1005,7 +1007,7 @@ const handleClassReminderToggle = async (enabled: boolean) => {
     try {
       const { scheduled } = await ReminderService.scheduleClassReminders(
         scheduleStore.courses,
-        exportTermStartDate.value
+        scheduleStore.termStartDate
       );
       classReminderEnabled.value = true;
       await ReminderService.setEnabled(true);
@@ -1036,6 +1038,7 @@ const handleClassReminderToggle = async (enabled: boolean) => {
 /** 功能 7：上课勿扰提醒开关（降级实现；无法自动开关系统勿扰，只发上课开始提醒）。 */
 const handleDndReminderToggle = async (enabled: boolean) => {
   if (enabled) {
+    if (!requireTermStart()) return;
     if (!DndReminderService.isSupported()) {
       toastMessage.value = '上课勿扰提醒仅在 App 内可用';
       showToast.value = true;
@@ -1044,7 +1047,7 @@ const handleDndReminderToggle = async (enabled: boolean) => {
     try {
       const { scheduled } = await DndReminderService.scheduleDndReminders(
         scheduleStore.courses,
-        exportTermStartDate.value
+        scheduleStore.termStartDate
       );
       dndReminderEnabled.value = true;
       await DndReminderService.setEnabled(true);
@@ -1075,7 +1078,7 @@ const rewriteSyncedCourseAlerts = async (courseAlertMinutes?: number) => {
   try {
     const record = await CalendarSyncService.getSyncRecord();
     if (!record || record.courseCount === 0 || scheduleStore.courses.length === 0) return;
-    await CalendarSyncService.syncCourses(coursesForImport.value, exportTermStartDate.value, {
+    await CalendarSyncService.syncCourses(coursesForImport.value, scheduleStore.termStartDate, {
       useDedicatedCalendar: useDedicatedCalendar.value,
       courseAlertMinutes,
     });
@@ -1087,13 +1090,14 @@ const rewriteSyncedCourseAlerts = async (courseAlertMinutes?: number) => {
 
 const handleSyncCourses = async () => {
   if (syncing.value) return;
+  if (!requireTermStart()) return;
   syncing.value = true;
   try {
     // 课前提醒开启时，课程日历事件不加系统日历提醒（由本地通知提醒，避免同一节课提醒两次）
     const remindersOn = await ReminderService.getEnabled();
     const { created, failed } = await CalendarSyncService.syncCourses(
       coursesForImport.value,
-      exportTermStartDate.value,
+      scheduleStore.termStartDate,
       {
         useDedicatedCalendar: useDedicatedCalendar.value,
         courseAlertMinutes: remindersOn ? 0 : undefined,
@@ -1104,7 +1108,7 @@ const handleSyncCourses = async () => {
     if (await ReminderService.getEnabled()) {
       await ReminderService.refreshRemindersIfEnabled(
         scheduleStore.courses,
-        exportTermStartDate.value
+        scheduleStore.termStartDate
       ).catch(() => undefined);
     }
     toastMessage.value =
@@ -1465,10 +1469,11 @@ const handleRefreshExams = async () => {
 
 // 导出日历
 const handlePerformExport = async () => {
+  if (!requireTermStart()) return;
   try {
     const icsString = generateScheduleIcs(coursesForImport.value, {
-      termStartDate: exportTermStartDate.value,
-      calendarName: exportCalendarName.value,
+      termStartDate: scheduleStore.termStartDate,
+      calendarName: courseCalendarTitle.value,
     });
 
     const success = await downloadOrShareIcs('Tongji_Schedule.ics', icsString);
@@ -1486,7 +1491,7 @@ const handlePerformExport = async () => {
 const handlePerformExamExport = async () => {
   try {
     const { ics, exported, skipped } = generateExamIcs(visibleExams.value, {
-      calendarName: exportCalendarName.value || '同济大学考试安排',
+      calendarName: examCalendarTitle.value,
     });
     if (exported === 0) {
       toastMessage.value = '没有可导出的考试（仅有排考时间地点的考试可导出）';
@@ -1506,17 +1511,17 @@ const handlePerformExamExport = async () => {
   }
 };
 
-// 导出课表图片（PNG）：当前周单张，或全学期按课程集合归并的联表长图。
+// 导出课表图片（PNG）：指定周单张，或按渲染内容归并的联表长图。
 // 与 .ics 一致，作用于勾选后的课程（coursesForImport）。
 const handleExportTimetableImage = async () => {
   try {
-    const week = scheduleStore.currentWeek;
+    const week = Math.min(Math.max(imageExportWeek.value, 1), scheduleStore.totalWeeks);
     let success: boolean;
     let successText: string;
     if (imageExportMode.value === 'combined') {
       const count = await exportCombinedTimetablePng(coursesForImport.value);
       success = count > 0;
-      successText = count > 1 ? `全学期联表已导出（${count} 张）` : '全学期联表已导出';
+      successText = count > 1 ? `联表已导出（${count} 张）` : '联表已导出';
     } else {
       success = await exportTimetablePng(coursesForImport.value, week);
       successText = `第 ${week} 周课表图片已导出`;

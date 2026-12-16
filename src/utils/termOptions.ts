@@ -24,13 +24,12 @@ export function normalizeTermName(raw: unknown): string | null {
   return null;
 }
 
-/** 学期短标签："2026-2027-1" → "2026-2027 第一学期"（完整可读、不截断）。 */
+/** 学期短标签："2026-2027-1" → "2026-2027 第1学期"（窄下拉里不截断）。 */
 export function formatTermShortLabel(opt: ScheduleTermOption): string {
   const normalized = normalizeTermName(opt.term) ?? normalizeTermName(opt.label);
   if (normalized) {
     const [y1, y2, n] = normalized.split('-');
-    const cn = n === '1' ? '一' : n === '2' ? '二' : n === '3' ? '三' : n;
-    return `${y1}-${y2} 第${cn}学期`;
+    return `${y1}-${y2} 第${n}学期`;
   }
   return opt.label || opt.term;
 }

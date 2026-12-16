@@ -37,15 +37,17 @@ export const TIMETABLE_TILE_COLORS = [
   '#935116',
 ] as const;
 
-export function colorForCourse(course: Course, index = 0): string {
+export function colorForCourse(course: Course): string {
   if (course.color) return course.color;
+  // 配色只由课程名决定：同一门课在不同周以不同记录（id 不同）出现时
+  // 颜色必须一致，否则内容相同的周渲染出来仍有差别、联表无法归并。
   let hash = 0;
-  const key = course.id || course.name;
+  const key = course.name;
   for (let i = 0; i < key.length; i++) {
     hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
   }
   const idx = ((hash % TIMETABLE_TILE_COLORS.length) + TIMETABLE_TILE_COLORS.length) % TIMETABLE_TILE_COLORS.length;
-  return TIMETABLE_TILE_COLORS[(idx + index) % TIMETABLE_TILE_COLORS.length];
+  return TIMETABLE_TILE_COLORS[idx];
 }
 
 /** 单个课程块在图片中的位置（像素）。 */
@@ -69,6 +71,16 @@ export interface TimetableLayout {
 }
 
 /**
+ * 课程块的渲染内容键：只含图片上实际显示的元素（星期/节次/课程名/地点，
+ * 配色由课程名决定）。联表归并签名与重复记录去重都以此为准——记录 id、
+ * weeks 原始数组、教师、课程代码等不进签名，否则同一门课在不同周以不同
+ * 记录出现时，内容相同的周会被拆成多张分表。
+ */
+export function renderedCourseKey(course: Course): string {
+  return `${course.dayOfWeek}|${course.startSection}-${course.endSection}|${course.name}|${course.location ?? ''}`;
+}
+
+/**
  * 计算指定周次的课表图片布局（纯函数）。
  * 只含该周次（course.weeks 包含 week）的课程；同天同节重叠时后者覆盖前者（与网格视图一致）。
  */
@@ -89,18 +101,24 @@ export function computeTimetableLayout(
     .filter((c) => c.weeks && c.weeks.includes(week) && c.dayOfWeek >= 1 && c.dayOfWeek <= 7)
     .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startSection - b.startSection);
 
-  const tiles: TimetableTile[] = weekCourses.map((course, index) => {
+  // 同一渲染内容（星期/节次/课程名/地点）的重复记录只画一份
+  const seen = new Set<string>();
+  const tiles: TimetableTile[] = [];
+  for (const course of weekCourses) {
+    const key = renderedCourseKey(course);
+    if (seen.has(key)) continue;
+    seen.add(key);
     const span = Math.max(1, course.endSection - course.startSection + 1);
-    return {
+    tiles.push({
       course,
       day: course.dayOfWeek,
       x: dayX[course.dayOfWeek - 1] + tilePadding,
       y: headerHeight + (course.startSection - 1) * rowHeight + tilePadding,
       width: colWidth - tilePadding * 2,
       height: span * rowHeight - tilePadding * 2,
-      color: colorForCourse(course, index),
-    };
-  });
+      color: colorForCourse(course),
+    });
+  }
 
   return { width, height, colWidth, tiles, dayX };
 }
@@ -344,24 +362,37 @@ async function shareOrDownloadPng(canvas: HTMLCanvasElement, name: string): Prom
 export interface TimetableWeekGroup {
   /** 适用周次（升序）。 */
   weeks: number[];
-  /** 标题标签，如「第 1–12 周单周」。 */
+  /** 标题标签，如「单周」「1-12单」。 */
   label: string;
   /** 代表周（取最小周次，渲染该周课表即代表全组）。 */
   representativeWeek: number;
 }
 
 /**
- * 把周次集合压缩成标题表达：优先区间+单双，其次连续区间，最后列举。
- * 例：[1,3,5,7] → 第 1–7 周单周；[1..12] → 第 1–12 周；[1,3,9,11] → 第 1、3、9、11 周。
+ * 把周次集合压缩成标题表达，尽量简洁：
+ * - 覆盖全学期单/双周 →「单周」/「双周」
+ * - 单/双周区间 →「1-12单」「13-16双」（区间为周次范围，含无课的对侧周）
+ * - 连续区间 →「1-12周」；压不了才列举「第 1、3、9、11 周」
+ * semesterMaxWeek 为学期最大周次，用于判断是否覆盖全学期。
  */
-export function formatWeekSetLabel(weeks: number[]): string {
+export function formatWeekSetLabel(weeks: number[], semesterMaxWeek?: number): string {
   const ws = [...new Set(weeks)].sort((a, b) => a - b);
   if (ws.length === 0) return '';
   if (ws.length === 1) return `第 ${ws[0]} 周`;
 
-  const candidates: string[] = [];
-  // 列举
-  candidates.push(`第 ${ws.join('、')} 周`);
+  // 同奇偶且步长 2 完整覆盖 [lo, hi] 时的单/双表达；不完整返回 null
+  const parityLabel = (list: number[]): string | null => {
+    if (list.length < 2) return null;
+    const parity = list[0] % 2;
+    if (!list.every((w, i) => w % 2 === parity && (i === 0 || w === list[i - 1] + 2))) return null;
+    const lo = parity === 1 ? list[0] : list[0] - 1;
+    const hi = parity === 1 ? list[list.length - 1] + 1 : list[list.length - 1];
+    const name = parity === 1 ? '单' : '双';
+    if (semesterMaxWeek && lo <= 1 && hi >= semesterMaxWeek) return `${name}周`;
+    return `${lo}-${hi}${name}`;
+  };
+
+  const candidates: string[] = [`第 ${ws.join('、')} 周`];
   // 连续区间（可多段）
   const runs: Array<[number, number]> = [];
   let start = ws[0];
@@ -375,25 +406,14 @@ export function formatWeekSetLabel(weeks: number[]): string {
     }
   }
   runs.push([start, prev]);
-  candidates.push(
-    runs.map(([a, b]) => (a === b ? `第 ${a} 周` : `第 ${a}–${b} 周`)).join('、')
-  );
-  // 单双拆分：奇偶各自成等差（步长 2）区间
-  const parityPart = (list: number[], parityName: string): string | null => {
-    if (list.length === 0) return '';
-    if (list.length >= 3 && list.every((w, i) => i === 0 || w === list[i - 1] + 2)) {
-      return `第 ${list[0]}–${list[list.length - 1]} 周${parityName}`;
-    }
-    return null;
-  };
-  const odd = ws.filter((w) => w % 2 === 1);
-  const even = ws.filter((w) => w % 2 === 0);
-  const oddPart = parityPart(odd, '单周');
-  const evenPart = parityPart(even, '双周');
-  if (oddPart !== null && evenPart !== null && (oddPart || evenPart)) {
-    candidates.push([oddPart, evenPart].filter(Boolean).join('、'));
-  }
-  // 取最短表达
+  candidates.push(runs.map(([a, b]) => (a === b ? `第 ${a} 周` : `${a}-${b}周`)).join('、'));
+  // 整体单/双
+  const whole = parityLabel(ws);
+  if (whole) candidates.push(whole);
+  // 单双拆分
+  const oddPart = parityLabel(ws.filter((w) => w % 2 === 1));
+  const evenPart = parityLabel(ws.filter((w) => w % 2 === 0));
+  if (oddPart && evenPart) candidates.push(`${oddPart}、${evenPart}`);
   return candidates.sort((a, b) => a.length - b.length)[0];
 }
 
@@ -411,10 +431,11 @@ export function groupWeeksByCourseSet(courses: Course[]): TimetableWeekGroup[] {
   const maxWeek = Math.max(...valid.flatMap((c) => c.weeks));
   const bySignature = new Map<string, number[]>();
   for (let week = 1; week <= maxWeek; week++) {
-    const keys = valid
-      .filter((c) => c.weeks.includes(week))
-      .map((c) => `${c.id}|${c.dayOfWeek}|${c.startSection}-${c.endSection}`)
-      .sort();
+    const keys = [
+      ...new Set(
+        valid.filter((c) => c.weeks.includes(week)).map((c) => renderedCourseKey(c))
+      ),
+    ].sort();
     if (keys.length === 0) continue;
     const signature = keys.join(';');
     const list = bySignature.get(signature) ?? [];
@@ -424,7 +445,7 @@ export function groupWeeksByCourseSet(courses: Course[]): TimetableWeekGroup[] {
   return [...bySignature.values()]
     .map((weeks) => ({
       weeks,
-      label: formatWeekSetLabel(weeks),
+      label: formatWeekSetLabel(weeks, maxWeek),
       representativeWeek: weeks[0],
     }))
     .sort((a, b) => a.representativeWeek - b.representativeWeek);

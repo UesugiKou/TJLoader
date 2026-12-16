@@ -12,6 +12,8 @@ import {
   isExcellentScore,
   filterGrades,
   countGradeFilters,
+  classifyGradeNature,
+  emptyGradeFilterSelection,
 } from '../src/utils/gradeDisplay';
 import { isKnownCampusDomain } from '../src/services/campusHost';
 import {
@@ -914,19 +916,54 @@ async function runTests() {
   assert(tj1.normalizeTerm('2024-2025学年春季学期') === '2024-2025-2', '春季学期归一化为第 2 学期');
   assert(tj1.normalizeTerm('2024-2025年9月学期') === '2024-2025-1', '9 月学期归一化为第 1 学期');
   assert(tj1.normalizeTerm('2024-2025年2月学期') === '2024-2025-2', '2 月学期归一化为第 2 学期');
-  // 筛选计数：全部 5 / 优秀 2（95、优）/ 通过 4 / 不及格 1 / 必修 3 / 选修 2 / 百分制 3 / 等级制 2
+  // 筛选计数：全部 5 / 优秀 2（95、优）/ 通过 4 / 不及格 1 / 必修 3 / 选修 2
   const filterCounts = countGradeFilters(crossYearGrades);
   assert(
     filterCounts.all === 5 && filterCounts.excellent === 2 && filterCounts.passed === 4 &&
-      filterCounts.failed === 1 && filterCounts.required === 3 && filterCounts.elective === 2 &&
-      filterCounts.percent === 3 && filterCounts.level === 2,
+      filterCounts.failed === 1 && filterCounts.required === 3 && filterCounts.elective === 2,
     `筛选计数正确，实际: ${JSON.stringify(filterCounts)}`
   );
-  assert(filterGrades(crossYearGrades, 'elective').length === 2, '选修筛选只留选修课');
   assert(
-    filterGrades(crossYearGrades.filter((g) => g.term === '2024-2025-1'), 'level').length === 1,
-    '学期范围与筛选联动计数正确'
+    filterGrades(crossYearGrades, { status: [], nature: ['elective'] }).length === 2,
+    '选修筛选只留选修课'
   );
+  // 多重筛选：类别内多选（优秀或不及格）、类别间交集（且必修）
+  assert(
+    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: [] }).length === 3,
+    '类别内多选任一命中'
+  );
+  assert(
+    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: ['required'] }).length === 2,
+    '类别间取交集'
+  );
+  assert(
+    filterGrades(crossYearGrades, emptyGradeFilterSelection()).length === 5,
+    '空选择不限'
+  );
+  // 课程性质分类：限选/任选/公选归选修，未知不编造
+  const natureOf = (type: string) =>
+    classifyGradeNature({ type } as Grade);
+  assert(natureOf('专业必修') === 'required', '专业必修归必修');
+  assert(natureOf('通识选修') === 'elective', '通识选修归选修');
+  assert(natureOf('专业限选') === 'elective', '限选归选修');
+  assert(natureOf('任选') === 'elective', '任选归选修');
+  assert(natureOf('公选课') === 'elective', '公选归选修');
+  assert(natureOf('') === null, '性质未知为 null');
+  // gradeNature 为空字符串不能截断后面的真实性质值，也不能默认必修
+  const emptyNatureGrades = await tj1.parseGrades({
+    code: 200,
+    data: {
+      term: [{
+        termName: '2025-2026学年第一学期',
+        creditInfo: [
+          { courseName: '测试课程己', courseCode: 'T1006', credit: 2, score: '良', gradePoint: 4, isPass: 1, gradeNature: '', courseTypeI18n: '通识选修' },
+          { courseName: '测试课程庚', courseCode: 'T1007', credit: 2, score: 80, gradePoint: 4, isPass: 1 },
+        ],
+      }],
+    },
+  });
+  assert(emptyNatureGrades[0].type === '通识选修', `空 gradeNature 不截断性质，实际: ${emptyNatureGrades[0].type}`);
+  assert(emptyNatureGrades[1].type === '', `无性质字段不默认必修，实际: ${emptyNatureGrades[1].type}`);
   assert(sortGrades(crossYearGrades, 'point-asc')[0].point === 0, '绩点从低到高排序正确');
   assert(sortGrades(crossYearGrades, 'credits-asc')[0].credits === 1, '学分从低到高排序正确');
 

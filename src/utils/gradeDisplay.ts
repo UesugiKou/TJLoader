@@ -10,16 +10,16 @@ export type GradeSortKey =
   | 'credits-asc'
   | 'updated-desc';
 
-/** 成绩页筛选维度：状态（优秀/通过/不及格）、课程性质（必修/选修）、计分方式（百分制/等级制）。 */
-export type GradeStatusFilter =
-  | 'all'
-  | 'excellent'
-  | 'passed'
-  | 'failed'
-  | 'required'
-  | 'elective'
-  | 'percent'
-  | 'level';
+/** 成绩页筛选选项：成绩（优秀/通过/不及格）、课程性质（必修/选修）。 */
+export type GradeFilterOption = 'excellent' | 'passed' | 'failed' | 'required' | 'elective';
+
+/** 多重筛选选择：类别内多选（任一命中），类别间取交集（AND）；空数组 = 该类别不限。 */
+export interface GradeFilterSelection {
+  status: Array<'excellent' | 'passed' | 'failed'>;
+  nature: Array<'required' | 'elective'>;
+}
+
+export const emptyGradeFilterSelection = (): GradeFilterSelection => ({ status: [], nature: [] });
 
 /**
  * 将归一化后的学期编码转换为可读中文标题
@@ -78,14 +78,20 @@ export function isExcellentScore(score: number | string): boolean {
   return ['优', '优秀', 'A', 'A+'].includes(String(score).trim());
 }
 
-/** 是否百分制成绩（数值或纯数字字符串）；等级制为优/良/中/及格等文本。 */
-export function isPercentScore(score: number | string): boolean {
-  if (typeof score === 'number') return Number.isFinite(score);
-  return /^-?\d+(\.\d+)?$/.test(String(score).trim());
+/**
+ * 课程性质分类：必修 / 选修 / 未知。
+ * 同济表述多样：专业必修、通识选修、限选、任选、公选等，限选/任选/公选归选修。
+ * type 与 courseCategory 一并看（性质可能只出现在类别里）。
+ */
+export function classifyGradeNature(grade: Grade): 'required' | 'elective' | null {
+  const text = `${grade.type ?? ''} ${grade.courseCategory ?? ''}`;
+  if (/选修|限选|任选|公选/.test(text)) return 'elective';
+  if (/必修|必选/.test(text)) return 'required';
+  return null;
 }
 
-/** 单条成绩是否命中筛选（课程性质按 type 文本含必修/选修判定）。 */
-export function matchesGradeFilter(grade: Grade, filter: GradeStatusFilter): boolean {
+/** 单条成绩是否命中某个筛选选项。 */
+export function matchesGradeFilter(grade: Grade, filter: GradeFilterOption): boolean {
   switch (filter) {
     case 'excellent':
       return grade.isPassed !== false && isExcellentScore(grade.score);
@@ -94,43 +100,40 @@ export function matchesGradeFilter(grade: Grade, filter: GradeStatusFilter): boo
     case 'failed':
       return grade.isPassed === false;
     case 'required':
-      return (grade.type ?? '').includes('必修');
     case 'elective':
-      return (grade.type ?? '').includes('选修');
-    case 'percent':
-      return isPercentScore(grade.score);
-    case 'level':
-      return !isPercentScore(grade.score);
-    case 'all':
-    default:
-      return true;
+      return classifyGradeNature(grade) === filter;
   }
 }
 
-export function filterGrades(grades: Grade[], filter: GradeStatusFilter): Grade[] {
-  return grades.filter((g) => matchesGradeFilter(g, filter));
+/** 多重筛选：类别内多选任一命中，类别间交集；类别为空表示不限。 */
+export function matchesGradeSelection(grade: Grade, selection: GradeFilterSelection): boolean {
+  const statusOk =
+    selection.status.length === 0 || selection.status.some((f) => matchesGradeFilter(grade, f));
+  const natureOk =
+    selection.nature.length === 0 || selection.nature.some((f) => matchesGradeFilter(grade, f));
+  return statusOk && natureOk;
 }
 
-/** 各筛选在给定范围（已按学期过滤）内的计数，chips 标注用。 */
-export function countGradeFilters(grades: Grade[]): Record<GradeStatusFilter, number> {
-  const counts: Record<GradeStatusFilter, number> = {
+export function filterGrades(grades: Grade[], selection: GradeFilterSelection): Grade[] {
+  return grades.filter((g) => matchesGradeSelection(g, selection));
+}
+
+/** 各筛选选项在给定范围（已按学期过滤）内的计数，筛选弹层标注用。 */
+export function countGradeFilters(
+  grades: Grade[]
+): Record<GradeFilterOption | 'all', number> {
+  const counts: Record<GradeFilterOption | 'all', number> = {
     all: grades.length,
     excellent: 0,
     passed: 0,
     failed: 0,
     required: 0,
     elective: 0,
-    percent: 0,
-    level: 0,
   };
   for (const g of grades) {
-    if (matchesGradeFilter(g, 'excellent')) counts.excellent += 1;
-    if (matchesGradeFilter(g, 'passed')) counts.passed += 1;
-    if (matchesGradeFilter(g, 'failed')) counts.failed += 1;
-    if (matchesGradeFilter(g, 'required')) counts.required += 1;
-    if (matchesGradeFilter(g, 'elective')) counts.elective += 1;
-    if (matchesGradeFilter(g, 'percent')) counts.percent += 1;
-    if (matchesGradeFilter(g, 'level')) counts.level += 1;
+    (Object.keys(counts) as Array<GradeFilterOption | 'all'>).forEach((key) => {
+      if (key !== 'all' && matchesGradeFilter(g, key)) counts[key] += 1;
+    });
   }
   return counts;
 }

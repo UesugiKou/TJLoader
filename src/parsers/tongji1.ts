@@ -1485,7 +1485,7 @@ export class Tongji1SystemParser extends BaseCampusParser {
         const courseNumber = this.getCellTextByHeaders(row, headerMap, ['课程编码']) || undefined;
         const code = this.getCellTextByHeaders(row, headerMap, ['课程代码']) || undefined;
         const courseCategory = this.getCellTextByHeaders(row, headerMap, ['课程类别']) || undefined;
-        const type = this.getCellTextByHeaders(row, headerMap, ['成绩性质']) || '必修';
+        const type = this.getCellTextByHeaders(row, headerMap, ['成绩性质', '课程性质', '必/选修']);
         const credits = Number(this.getCellTextByHeaders(row, headerMap, ['学分']) || 0);
         const pointRaw = this.getCellTextByHeaders(row, headerMap, ['绩点']);
         const scoreRaw = this.getCellTextByHeaders(row, headerMap, ['成绩']);
@@ -1684,10 +1684,27 @@ export class Tongji1SystemParser extends BaseCampusParser {
       const courseCategory = this.cleanText(item.courseCategory ?? '') || undefined;
       // 2026-12-09 getMyGrades 行字段：课程类别取 courseTypeI18n / courseLabName
       //（courseLabName 可能带 "[…]" 编号前缀，见 queryCourseTag 图例，取时去掉前缀）。
-      const rawType = this.cleanText(
-        item.gradeNature ?? item.courseLabelName ?? item.courseCategoryName ?? item.courseTypeI18n ?? item.courseLabName ?? item.type ?? item.kcxz ?? '必修'
-      ) || '必修';
-      const type = rawType.replace(/^\[[^\]]*\]\s*/, '') || '必修';
+      // 课程性质取第一个非空候选：空字符串不能用 ?? 链（会截断后面的真实值，
+      // 此前 gradeNature 为空时整链落到默认「必修」，选修课全被标成必修）。
+      // 无任何性质字段时留空，不编造必修。
+      const typeCandidates = [
+        item.courseNatureI18n,
+        item.courseNature,
+        item.requiredOrElective,
+        item.courseTypeI18n,
+        item.courseLabName,
+        item.courseLabelName,
+        item.courseCategoryName,
+        item.gradeNature,
+        item.type,
+        item.kcxzName,
+        item.kcxz,
+      ];
+      const rawType =
+        typeCandidates
+          .map((v) => this.cleanText(String(v ?? '')).replace(/^\[[^\]]*\]\s*/, ''))
+          .find((v) => v.length > 0) ?? '';
+      const type = rawType;
       // 考核方式仅在原始数据明确给出时才取值；实测成绩表无此列，不得用成绩性质（gradeNature）冒充，也不得默认“正常考试”。
       // 2026-12-09 getMyGrades 行字段：scoreEaxmTypeI18n（注意字段名拼写即如此）。
       const examType = this.cleanText(

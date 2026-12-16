@@ -237,12 +237,38 @@ async function testFeatures() {
       JSON.stringify([[1, 3, 9, 11], [2, 4, 10, 12], [5, 7], [6, 8], [13, 15], [14, 16]])
   );
   check('代表周为组内最小周', groups.every((g) => g.representativeWeek === g.weeks[0]));
-  check('单周区间标签压缩', formatWeekSetLabel([1, 3, 5, 7, 9, 11]) === '第 1–11 周单周');
-  check('双周区间标签压缩', formatWeekSetLabel([2, 4, 6, 8]) === '第 2–8 周双周');
-  check('连续区间标签', formatWeekSetLabel(range(1, 12)) === '第 1–12 周');
+  check('单周区间标签压缩', formatWeekSetLabel([1, 3, 5, 7, 9, 11]) === '1-12单');
+  check('双周区间标签压缩', formatWeekSetLabel([2, 4, 6, 8]) === '1-8双');
+  check('连续区间标签', formatWeekSetLabel(range(1, 12)) === '1-12周');
   check('单周标签', formatWeekSetLabel([5]) === '第 5 周');
   check('压不了时列举周次', formatWeekSetLabel([1, 3, 9, 11]) === '第 1、3、9、11 周');
   check('无课程无分表', groupWeeksByCourseSet([]).length === 0);
+  // 仅单双周差异（无提前结束课）：只出单周/双周 2 张。单周课拆成两条
+  // 不同 id 的记录（真实数据形态），签名只看渲染内容应归并。
+  const oddEvenCourses = [
+    testCourse({ id: 'WEEKLY', name: '每周课程', dayOfWeek: 1, weeks: range(1, 16) }),
+    testCourse({ id: 'ODD-A', name: '单周课程', dayOfWeek: 2, weeks: [1, 3, 5, 7] }),
+    testCourse({ id: 'ODD-B', name: '单周课程', dayOfWeek: 2, weeks: [9, 11, 13, 15] }),
+    testCourse({ id: 'EVEN-A', name: '双周课程', dayOfWeek: 3, weeks: [2, 4, 6, 8] }),
+    testCourse({ id: 'EVEN-B', name: '双周课程', dayOfWeek: 3, weeks: [10, 12, 14, 16] }),
+  ];
+  const oddEvenGroups = groupWeeksByCourseSet(oddEvenCourses);
+  check('仅单双周差异归并为 2 张', oddEvenGroups.length === 2,
+    `实际 ${oddEvenGroups.length}：${oddEvenGroups.map((g) => g.label).join('；')}`);
+  check('分表标题为单周/双周',
+    JSON.stringify(oddEvenGroups.map((g) => g.label)) === JSON.stringify(['单周', '双周']));
+  check('同名同地不同记录 id 配色一致',
+    colorForCourse(oddEvenCourses[1]) === colorForCourse(oddEvenCourses[2]));
+  // 有 1–12 周提前结束课：1-12单、1-12双、13-16单、13-16双 共 4 张
+  const earlyEndGroups = groupWeeksByCourseSet([
+    ...oddEvenCourses,
+    testCourse({ id: 'ELECTIVE', name: '选修课程', dayOfWeek: 4, weeks: range(1, 12) }),
+  ]);
+  check('有提前结束课归并为 4 张', earlyEndGroups.length === 4,
+    `实际 ${earlyEndGroups.length}：${earlyEndGroups.map((g) => g.label).join('；')}`);
+  check('提前结束分表标题',
+    JSON.stringify(earlyEndGroups.map((g) => g.label)) ===
+      JSON.stringify(['1-12单', '1-12双', '13-16单', '13-16双']));
   console.log('');
 
   // ---------- 功能 7：勿扰提醒 ----------
@@ -625,10 +651,17 @@ async function testFeatures() {
     tabsSrc.includes('recordAutoSyncAttempt') && tabsSrc.includes('recordAutoSyncSuccess'));
   const scheduleViewSrc = readFileSync(resolve(process.cwd(), 'src/views/ScheduleView.vue'), 'utf-8');
   const gradesViewSrc = readFileSync(resolve(process.cwd(), 'src/views/GradesView.vue'), 'utf-8');
-  check('接线：导出/日历同步起始日与应用内同源（防单双周反一周）',
-    scheduleViewSrc.includes('ref(scheduleStore.termStartDate)') &&
-    /watch\(\s*\(\) => scheduleStore\.termStartDate/.test(scheduleViewSrc) &&
+  check('接线：导出/日历同步起始日直接用 store 值、无手填输入（防单双周反一周）',
+    scheduleViewSrc.includes('scheduleStore.termStartDate') &&
+    scheduleViewSrc.includes('requireTermStart') &&
+    !scheduleViewSrc.includes('exportTermStartDate') &&
     !scheduleViewSrc.includes("ref('2026-09-07')"));
+  check('接线：图片导出指定周/联表、ics 日历名与专用日历名同源',
+    scheduleViewSrc.includes('指定周') &&
+    scheduleViewSrc.includes('imageExportWeek') &&
+    scheduleViewSrc.includes('calendarName: courseCalendarTitle.value') &&
+    scheduleViewSrc.includes('calendarName: examCalendarTitle.value') &&
+    !scheduleViewSrc.includes('exportCalendarName'));
   check('接线：手动刷新/下拉刷新不查自动同步节流',
     !scheduleViewSrc.includes('shouldAutoSync') && !gradesViewSrc.includes('shouldAutoSync') &&
     scheduleViewSrc.includes('refreshFromParser') && gradesViewSrc.includes('refreshFromParser'));
@@ -656,7 +689,7 @@ async function testFeatures() {
   check('学期列表：倒序排列', termOpts[1].term === '2025-2026-2' && termOpts[2].term === '2025-2026-1');
   const capped = parseSchoolCalendarList(calListFixture, new Date('2026-12-12T10:00:00'), 3);
   check('学期列表：截断保留当前+最近', capped.length === 3 && capped[0].isCurrent === true);
-  check('学期短标签完整可读', formatTermShortLabel({ term: '2026-2027-1', label: 'x' }) === '2026-2027 第一学期');
+  check('学期短标签完整可读', formatTermShortLabel({ term: '2026-2027-1', label: 'x' }) === '2026-2027 第1学期');
   check('normalizeTermName 识别中文与编码', normalizeTermName('2026-2027学年第二学期') === '2026-2027-2' && normalizeTermName('未知') === null);
   const mergedTerms = mergeTermOptions(
     [{ term: 'cal-105', label: '旧', calendarId: '105', isCurrent: true }],

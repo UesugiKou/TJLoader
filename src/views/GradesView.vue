@@ -127,27 +127,39 @@
                 @ionChange="onSortChange($event)"
               >
                 <ion-select-option value="serial">默认序号</ion-select-option>
-                <ion-select-option value="point-desc">绩点从高到低</ion-select-option>
-                <ion-select-option value="point-asc">绩点从低到高</ion-select-option>
-                <ion-select-option value="score-desc">成绩从高到低</ion-select-option>
-                <ion-select-option value="score-asc">成绩从低到高</ion-select-option>
-                <ion-select-option value="credits-desc">学分从高到低</ion-select-option>
-                <ion-select-option value="credits-asc">学分从低到高</ion-select-option>
-                <ion-select-option value="updated-desc">更新时间最新</ion-select-option>
+                <ion-select-option value="point-desc">绩点降序</ion-select-option>
+                <ion-select-option value="point-asc">绩点升序</ion-select-option>
+                <ion-select-option value="score-desc">成绩降序</ion-select-option>
+                <ion-select-option value="score-asc">成绩升序</ion-select-option>
+                <ion-select-option value="credits-desc">学分降序</ion-select-option>
+                <ion-select-option value="credits-asc">学分升序</ion-select-option>
+                <ion-select-option value="updated-desc">更新时间</ion-select-option>
               </ion-select>
             </div>
           </div>
 
-          <div class="filter-chips-row">
+          <div class="filter-entry-row">
+            <ion-button size="small" fill="outline" @click="showFilterModal = true">
+              <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
+              筛选{{ selectedFilterCount > 0 ? `（${selectedFilterCount}）` : '' }}
+            </ion-button>
             <ion-chip
-              v-for="chip in filterChips"
-              :key="chip.key"
-              :color="statusFilter === chip.key ? chip.color : 'medium'"
-              :outline="statusFilter !== chip.key"
-              @click="statusFilter = chip.key"
+              v-for="tag in selectedFilterTags"
+              :key="tag.key"
+              color="primary"
+              @click="toggleFilterOption(tag.category, tag.key)"
             >
-              {{ chip.label }} ({{ filterCounts[chip.key] }})
+              {{ tag.label }}
+              <ion-icon :icon="closeOutline"></ion-icon>
             </ion-chip>
+            <ion-button
+              v-if="selectedFilterCount > 0"
+              size="small"
+              fill="clear"
+              @click="clearFilters"
+            >
+              清除
+            </ion-button>
           </div>
         </div>
 
@@ -225,6 +237,35 @@
           </section>
         </div>
       </template>
+      <ion-modal :is-open="showFilterModal" @didDismiss="showFilterModal = false">
+        <ion-header>
+          <ion-toolbar color="primary">
+            <ion-title>筛选</ion-title>
+            <ion-buttons slot="end">
+              <ion-button @click="showFilterModal = false">完成</ion-button>
+            </ion-buttons>
+          </ion-toolbar>
+        </ion-header>
+        <ion-content class="ion-padding">
+          <div v-for="category in filterCategories" :key="category.key" class="filter-category">
+            <h4>{{ category.label }}</h4>
+            <div class="filter-chips-row">
+              <ion-chip
+                v-for="option in category.options"
+                :key="option.key"
+                :color="isFilterSelected(category.key, option.key) ? 'primary' : 'medium'"
+                :outline="!isFilterSelected(category.key, option.key)"
+                @click="toggleFilterOption(category.key, option.key)"
+              >
+                {{ option.label }} ({{ filterCounts[option.key] }})
+              </ion-chip>
+            </div>
+          </div>
+          <ion-button expand="block" fill="outline" class="ion-margin-top" @click="clearFilters">
+            清除全部
+          </ion-button>
+        </ion-content>
+      </ion-modal>
     </ion-content>
   </ion-page>
 </template>
@@ -246,10 +287,11 @@ import {
   IonSelectOption,
   IonChip,
   IonBadge,
+  IonModal,
   IonRefresher,
   IonRefresherContent,
 } from '@ionic/vue';
-import { refreshOutline, statsChartOutline, alertCircleOutline } from 'ionicons/icons';
+import { refreshOutline, statsChartOutline, alertCircleOutline, funnelOutline, closeOutline } from 'ionicons/icons';
 import { useGradesStore } from '@/stores/grades';
 import type { Grade } from '@/types/campus';
 import { NativeService, ImpactStyle, NotificationType } from '@/services/native';
@@ -260,8 +302,10 @@ import {
   sortGrades,
   filterGrades,
   countGradeFilters,
+  emptyGradeFilterSelection,
   type GradeSortKey,
-  type GradeStatusFilter,
+  type GradeFilterOption,
+  type GradeFilterSelection,
 } from '@/utils/gradeDisplay';
 import { formatTermShortLabel } from '@/utils/termOptions';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
@@ -271,18 +315,68 @@ import GpaCalculator from '@/components/grades/GpaCalculator.vue';
 const gradesStore = useGradesStore();
 
 const sortBy = ref<GradeSortKey>('serial');
-const statusFilter = ref<GradeStatusFilter>('all');
+const showFilterModal = ref(false);
+const filterSelection = ref<GradeFilterSelection>(emptyGradeFilterSelection());
 
-const filterChips: { key: GradeStatusFilter; label: string; color: string }[] = [
-  { key: 'all', label: '全部', color: 'primary' },
-  { key: 'excellent', label: '优秀', color: 'success' },
-  { key: 'passed', label: '通过', color: 'success' },
-  { key: 'failed', label: '不及格', color: 'danger' },
-  { key: 'required', label: '必修', color: 'primary' },
-  { key: 'elective', label: '选修', color: 'primary' },
-  { key: 'percent', label: '百分制', color: 'primary' },
-  { key: 'level', label: '等级制', color: 'primary' },
+type FilterCategoryKey = keyof GradeFilterSelection;
+const FILTER_CATEGORY_DEFS: {
+  key: FilterCategoryKey;
+  label: string;
+  options: { key: GradeFilterOption; label: string }[];
+}[] = [
+  {
+    key: 'status',
+    label: '成绩',
+    options: [
+      { key: 'excellent', label: '优秀' },
+      { key: 'passed', label: '通过' },
+      { key: 'failed', label: '不及格' },
+    ],
+  },
+  {
+    key: 'nature',
+    label: '课程性质',
+    options: [
+      { key: 'required', label: '必修' },
+      { key: 'elective', label: '选修' },
+    ],
+  },
 ];
+
+// 计数为 0 的选项隐藏（已选中的保留以便取消）；类别内无可选项时整类隐藏
+const filterCategories = computed(() =>
+  FILTER_CATEGORY_DEFS.map((category) => ({
+    ...category,
+    options: category.options.filter(
+      (option) =>
+        filterCounts.value[option.key] > 0 || isFilterSelected(category.key, option.key)
+    ),
+  })).filter((category) => category.options.length > 0)
+);
+
+const isFilterSelected = (category: FilterCategoryKey, key: GradeFilterOption): boolean =>
+  (filterSelection.value[category] as GradeFilterOption[]).includes(key);
+
+const toggleFilterOption = (category: FilterCategoryKey, key: GradeFilterOption) => {
+  const list = filterSelection.value[category] as GradeFilterOption[];
+  filterSelection.value = {
+    ...filterSelection.value,
+    [category]: list.includes(key) ? list.filter((k) => k !== key) : [...list, key],
+  };
+};
+
+const clearFilters = () => {
+  filterSelection.value = emptyGradeFilterSelection();
+};
+
+const selectedFilterTags = computed(() =>
+  FILTER_CATEGORY_DEFS.flatMap((category) =>
+    category.options
+      .filter((option) => isFilterSelected(category.key, option.key))
+      .map((option) => ({ category: category.key, key: option.key, label: option.label }))
+  )
+);
+const selectedFilterCount = computed(() => selectedFilterTags.value.length);
 
 onMounted(async () => {
   await gradesStore.loadCachedGrades();
@@ -320,7 +414,7 @@ interface GradeGroupSection {
 }
 
 const groupedSections = computed<GradeGroupSection[]>(() => {
-  const base = filterGrades(gradesStore.filteredGrades, statusFilter.value);
+  const base = filterGrades(gradesStore.filteredGrades, filterSelection.value);
 
   const byTerm = new Map<string, Grade[]>();
   for (const g of base) {
@@ -382,7 +476,7 @@ const onSortChange = (event: CustomEvent) => {
 };
 
 const resetViewFilters = () => {
-  statusFilter.value = 'all';
+  clearFilters();
   sortBy.value = 'serial';
   gradesStore.setSelectedTerm('all');
 };
@@ -542,11 +636,24 @@ const handlePullRefresh = async (event: CustomEvent) => {
   --padding-end: 0;
 }
 
+.filter-entry-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .filter-chips-row {
   display: flex;
   gap: 8px;
   margin-top: 8px;
   flex-wrap: wrap;
+}
+
+.filter-category h4 {
+  margin: 16px 0 4px;
+  font-size: 14px;
 }
 
 .filter-chips-row ion-chip {
