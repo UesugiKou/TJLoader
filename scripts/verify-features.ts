@@ -32,7 +32,12 @@ import {
   TIMETABLE_IMAGE,
   type TimetableDrawContext,
 } from '../src/utils/timetableImage';
-import { buildDndReminderNotifications } from '../src/services/dndReminder';
+import { buildDndReminderNotifications, DND_REMINDER_MAX_COUNT } from '../src/services/dndReminder';
+import {
+  buildClassReminderNotifications,
+  mapNotificationError,
+  CLASS_REMINDER_MAX_COUNT,
+} from '../src/services/reminderService';
 import {
   numericScoreToPoint,
   levelScoreToPoint,
@@ -266,6 +271,25 @@ async function testFeatures() {
     maxCount: 2,
   });
   check('maxCount 上限生效', dndLimited.length === 2);
+  // 2026-12-16 真机：UNErrorDomain error 1 未本地化、两类提醒合计超 iOS 64 条上限
+  check('两类提醒上限合计不超过 64', CLASS_REMINDER_MAX_COUNT + DND_REMINDER_MAX_COUNT <= 64);
+  const dupDnd = buildDndReminderNotifications([...courses, ...courses], TERM_START, {
+    now: new Date('2026-09-14T07:00:00'),
+    daysAhead: 14,
+  });
+  check('重复课程记录按 id 去重', dupDnd.length === 4 && new Set(dupDnd.map((n) => n.id)).size === 4);
+  check('通知 id 为正整数', dupDnd.every((n) => Number.isInteger(n.id) && n.id > 0));
+  const classReminders = buildClassReminderNotifications(courses, TERM_START, {
+    now: new Date('2026-09-14T07:00:00'),
+    daysAhead: 14,
+  });
+  check('课前提醒只调度未来时间', classReminders.every((n) => n.scheduleAt > new Date('2026-09-14T07:00:00')));
+  const mapped = mapNotificationError(
+    new Error("The operation couldn't be completed. (UNErrorDomain error 1.)"),
+    '开启课前提醒'
+  );
+  check('UNErrorDomain 映射为中文权限提示', mapped.message.includes('未获得通知权限') && !mapped.message.includes('UNErrorDomain'));
+  check('未知错误映射为中文失败提示', mapNotificationError(new Error('boom'), '开启勿扰提醒').message === '开启勿扰提醒失败，请重试');
   console.log('');
 
   // ---------- 功能 4：GPA 计算器 ----------

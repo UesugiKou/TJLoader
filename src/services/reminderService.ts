@@ -30,7 +30,7 @@ export interface BuildClassReminderOptions {
   minutesBefore?: number;
   /** 只调度未来多少天内的课程（默认 14，受 iOS 64 条上限约束） */
   daysAhead?: number;
-  /** 最多调度条数（默认 60，留出余量） */
+  /** 最多调度条数（默认 30，与勿扰提醒合计不超过 iOS 64 条上限） */
   maxCount?: number;
   /** 当前时间（仅测试注入） */
   now?: Date;
@@ -38,7 +38,16 @@ export interface BuildClassReminderOptions {
 
 export const CLASS_REMINDER_MINUTES_BEFORE = 15;
 export const CLASS_REMINDER_DAYS_AHEAD = 14;
-export const CLASS_REMINDER_MAX_COUNT = 60;
+export const CLASS_REMINDER_MAX_COUNT = 30;
+
+/** 原生通知错误映射为中文提示（不把 UNErrorDomain 等原文抛给用户）。 */
+export function mapNotificationError(err: unknown, action: string): Error {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/UNErrorDomain|not allowed|notificationsNotAllowed|permission|denied/i.test(msg)) {
+    return new Error('未获得通知权限，请在 iOS 设置中允许 TJLoader（侧载时为容器 App）发送通知后重试');
+  }
+  return new Error(`${action}失败，请重试`);
+}
 
 const REMINDER_ENABLED_KEY = 'class_reminder_enabled';
 const REMINDER_TERM_START_KEY = 'class_reminder_term_start';
@@ -66,7 +75,7 @@ function reminderIdFor(occ: CourseOccurrence): number {
   for (let i = 0; i < key.length; i++) {
     hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
   }
-  return (hash >>> 0) % 2147483647;
+  return ((hash >>> 0) % 2147483646) + 1;
 }
 
 /**
@@ -99,7 +108,8 @@ export function buildClassReminderNotifications(
     });
   }
   notifications.sort((a, b) => a.scheduleAt.getTime() - b.scheduleAt.getTime());
-  return notifications.slice(0, maxCount);
+  const seen = new Set<number>();
+  return notifications.filter((n) => !seen.has(n.id) && seen.add(n.id)).slice(0, maxCount);
 }
 
 export class ReminderService {
@@ -132,18 +142,27 @@ export class ReminderService {
   static async checkPermissionGranted(): Promise<boolean> {
     // Electron：主进程 Notification 由系统在首次弹出时授权，渲染层无需申请。
     if (isElectron()) return true;
-    const check = await LocalNotifications.checkPermissions();
-    return check.display === 'granted';
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      return check.display === 'granted';
+    } catch {
+      return false;
+    }
   }
 
   /** 确保有通知权限（未授权时弹出系统授权框），返回是否已授权 */
   static async ensurePermission(): Promise<boolean> {
     // Electron：主进程 Notification 由系统在首次弹出时授权，渲染层无需申请。
     if (isElectron()) return true;
-    const check = await LocalNotifications.checkPermissions();
-    if (check.display === 'granted') return true;
-    const req = await LocalNotifications.requestPermissions();
-    return req.display === 'granted';
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display === 'granted') return true;
+      const req = await LocalNotifications.requestPermissions();
+      return req.display === 'granted';
+    } catch {
+      // 侧载容器等环境下 requestAuthorization 可能直接抛 UNErrorDomain error 1
+      return false;
+    }
   }
 
   /** Electron 下已弹出过的提醒 id */
@@ -192,7 +211,7 @@ export class ReminderService {
       throw new Error('课前提醒仅在 App 内可用');
     }
     if (!(await this.ensurePermission())) {
-      throw new Error('未获得通知权限，请在系统设置中允许 TJLoader 发送通知后重试');
+      throw new Error('未获得通知权限，请在 iOS 设置中允许 TJLoader（侧载时为容器 App）发送通知后重试');
     }
     const termStart =
       typeof termStartDate === 'string' ? termStartDate : termStartDate.toISOString().slice(0, 10);
@@ -227,14 +246,18 @@ export class ReminderService {
       );
     }
     if (notifications.length > 0) {
-      await LocalNotifications.schedule({
-        notifications: notifications.map((n) => ({
-          id: n.id,
-          title: n.title,
-          body: n.body,
-          schedule: { at: n.scheduleAt },
-        })),
-      });
+      try {
+        await LocalNotifications.schedule({
+          notifications: notifications.map((n) => ({
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            schedule: { at: n.scheduleAt },
+          })),
+        });
+      } catch (err) {
+        throw mapNotificationError(err, '开启课前提醒');
+      }
     }
     await Promise.all([
       StorageService.set(

@@ -14,6 +14,7 @@ import { LocalNotifications} from '@capacitor/local-notifications';
 import { StorageService} from './storage';
 import { expandCourseOccurrences, type CourseOccurrence} from '@/utils/calendar';
 import type { Course} from '@/types/campus';
+import { mapNotificationError} from './reminderService';
 
 export interface DndReminderNotification {
 id: number;
@@ -26,14 +27,14 @@ scheduleAt: Date;
 export interface BuildDndReminderOptions {
 /** 只调度未来多少天内的课程（默认 14，受 iOS 64 条上限约束，与课前提醒一致）。 */
 daysAhead?: number;
-/** 最多调度条数（默认 60）。 */
+/** 最多调度条数（默认 30，与课前提醒合计不超过 iOS 64 条上限）。 */
 maxCount?: number;
 /** 当前时间（仅测试注入）。 */
 now?: Date;
 }
 
 export const DND_REMINDER_DAYS_AHEAD = 14;
-export const DND_REMINDER_MAX_COUNT = 60;
+export const DND_REMINDER_MAX_COUNT = 30;
 
 const DND_ENABLED_KEY = 'dnd_reminder_enabled';
 const DND_TERM_START_KEY = 'dnd_reminder_term_start';
@@ -46,7 +47,7 @@ let hash = 5381;
 for (let i = 0; i < key.length; i++) {
 hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
 }
-return (hash >>> 0) % 2147483647;
+return ((hash >>> 0) % 2147483646) + 1;
 }
 
 /**
@@ -77,7 +78,8 @@ scheduleAt: occ.start,
 });
 }
 notifications.sort((a, b) => a.scheduleAt.getTime() - b.scheduleAt.getTime());
-return notifications.slice(0, maxCount);
+const seen = new Set<number>();
+return notifications.filter((n) => !seen.has(n.id) && seen.add(n.id)).slice(0, maxCount);
 }
 
 export class DndReminderService {
@@ -106,15 +108,23 @@ return Array.isArray(ids)? ids: [];
 }
 
 static async checkPermissionGranted(): Promise<boolean> {
+try {
 const check = await LocalNotifications.checkPermissions();
 return check.display === 'granted';
+} catch {
+return false;
+}
 }
 
 static async ensurePermission(): Promise<boolean> {
+try {
 const check = await LocalNotifications.checkPermissions();
 if (check.display === 'granted') return true;
 const req = await LocalNotifications.requestPermissions();
 return req.display === 'granted';
+} catch {
+return false;
+}
 }
 
 /**
@@ -130,7 +140,7 @@ if (!this.isSupported()) {
 throw new Error('上课勿扰提醒仅在 App 内可用');
 }
 if (!(await this.ensurePermission())) {
-throw new Error('未获得通知权限，请在系统设置中允许 TJLoader 发送通知后重试');
+throw new Error('未获得通知权限，请在 iOS 设置中允许 TJLoader（侧载时为容器 App）发送通知后重试');
 }
 const termStart =
 typeof termStartDate === 'string'? termStartDate: termStartDate.toISOString().slice(0, 10);
@@ -143,6 +153,7 @@ await LocalNotifications.cancel({ notifications: oldIds.map((id) => ({ id}))}).c
 );
 }
 if (notifications.length > 0) {
+try {
 await LocalNotifications.schedule({
 notifications: notifications.map((n) => ({
 id: n.id,
@@ -151,6 +162,9 @@ body: n.body,
 schedule: { at: n.scheduleAt},
 })),
 });
+} catch (err) {
+throw mapNotificationError(err, '开启勿扰提醒');
+}
 }
 await Promise.all([
 StorageService.set(

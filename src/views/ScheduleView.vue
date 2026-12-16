@@ -1017,7 +1017,8 @@ const handleClassReminderToggle = async (enabled: boolean) => {
           : '课前提醒已开启，未来 14 天内没有课程';
       showToast.value = true;
     } catch (err: any) {
-      // 权限被拒等：开关保持关闭，提示原因
+      // 权限被拒等：开关回滚为关闭（不落盘），提示原因
+      classReminderEnabled.value = false;
       toastMessage.value = err.message || '开启课前提醒失败';
       showToast.value = true;
     }
@@ -1053,6 +1054,7 @@ const handleDndReminderToggle = async (enabled: boolean) => {
           : '勿扰提醒已开启，未来 14 天内没有课程';
       showToast.value = true;
     } catch (err: any) {
+      dndReminderEnabled.value = false;
       toastMessage.value = err.message || '开启勿扰提醒失败';
       showToast.value = true;
     }
