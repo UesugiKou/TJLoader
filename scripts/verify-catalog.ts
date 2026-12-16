@@ -346,6 +346,37 @@ function runCatalogVerification() {
   });
   assert(categoryResults.length === 5, '按分类“个人中心”精确返回 5 项服务');
 
+  // 分类多选（筛选弹层）：并集、空选等价全部、与来源/关键词交集
+  const multiCategoryResults = searchServiceCatalog({
+    sourceSystem: 'one-stop',
+    categories: ['个人中心', '信息化'],
+  });
+  const infoOnlyResults = searchServiceCatalog({
+    sourceSystem: 'one-stop',
+    categories: ['信息化'],
+  });
+  assert(
+    multiCategoryResults.length === categoryResults.length + infoOnlyResults.length &&
+      multiCategoryResults.every((e) => e.category === '个人中心' || e.category === '信息化'),
+    '分类多选为并集：个人中心 + 信息化'
+  );
+  assert(
+    searchServiceCatalog({ categories: [] }).length ===
+      searchServiceCatalog({}).length,
+    '分类多选为空等价全部分类'
+  );
+  assert(
+    searchServiceCatalog({ categories: ['个人中心'], sourceSystem: '1-system' }).length === 0,
+    '分类多选与来源取交集：个人中心在 1-system 下为 0'
+  );
+  assert(
+    searchServiceCatalog({ categories: ['信息化'], query: 'gitlab' }).every(
+      (e) => e.category === '信息化'
+    ) &&
+      searchServiceCatalog({ categories: ['信息化'], query: 'gitlab' }).length > 0,
+    '分类多选与关键词取交集'
+  );
+
   // 关键网址导航（2026-12-12 沙箱下线）：关键入口齐全 + 外部打开降级顺序
   for (const domain of REQUIRED_KEY_LINK_DOMAINS) {
     assert(

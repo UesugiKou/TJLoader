@@ -49,24 +49,29 @@
           ></ion-searchbar>
         </ion-toolbar>
 
-        <!-- 分类筛选 Chips -->
-        <div class="category-chips-bar" role="tablist" aria-label="服务分类筛选">
+        <!-- 分类筛选入口：点击展开弹层平铺全部类别多选 -->
+        <div class="filter-entry-bar">
+          <ion-button size="small" fill="outline" @click="showFilterModal = true">
+            <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
+            筛选{{ selectedCategories.length > 0 ? `（${selectedCategories.length}）` : '' }}
+          </ion-button>
           <ion-chip
-            :color="selectedCategory === 'all' ? 'primary' : 'medium'"
-            :outline="selectedCategory !== 'all'"
-            @click="selectCategory('all')"
+            v-for="name in selectedCategories"
+            :key="name"
+            color="primary"
+            @click="toggleCategory(name)"
           >
-            <ion-label>全部分类</ion-label>
+            {{ name }}
+            <ion-icon :icon="closeOutline"></ion-icon>
           </ion-chip>
-          <ion-chip
-            v-for="cat in availableCategories"
-            :key="cat.name"
-            :color="selectedCategory === cat.name ? 'primary' : 'medium'"
-            :outline="selectedCategory !== cat.name"
-            @click="selectCategory(cat.name)"
+          <ion-button
+            v-if="selectedCategories.length > 0"
+            size="small"
+            fill="clear"
+            @click="clearCategories"
           >
-            <ion-label>{{ cat.name }} ({{ cat.count }})</ion-label>
-          </ion-chip>
+            清除
+          </ion-button>
         </div>
       </template>
     </ion-header>
@@ -193,6 +198,43 @@
         @dismiss="showLibrarySpace = false"
       />
 
+      <!-- 分类筛选弹层：全部类别平铺多选，计数随来源/搜索联动 -->
+      <ion-modal :is-open="showFilterModal" @didDismiss="showFilterModal = false">
+        <ion-header>
+          <ion-toolbar color="primary">
+            <ion-title>筛选</ion-title>
+            <ion-buttons slot="end">
+              <ion-button @click="showFilterModal = false">完成</ion-button>
+            </ion-buttons>
+          </ion-toolbar>
+        </ion-header>
+        <ion-content class="ion-padding">
+          <div class="filter-category">
+            <h4>分类</h4>
+            <div class="filter-chips-row">
+              <ion-chip
+                v-for="cat in visibleCategories"
+                :key="cat.name"
+                :color="isCategorySelected(cat.name) ? 'primary' : 'medium'"
+                :outline="!isCategorySelected(cat.name)"
+                @click="toggleCategory(cat.name)"
+              >
+                {{ cat.name }} ({{ cat.count }})
+              </ion-chip>
+            </div>
+          </div>
+          <ion-button
+            expand="block"
+            fill="outline"
+            class="ion-margin-top"
+            :disabled="selectedCategories.length === 0"
+            @click="clearCategories"
+          >
+            清除全部
+          </ion-button>
+        </ion-content>
+      </ion-modal>
+
       <ion-toast
         :is-open="showToast"
         :message="toastMessage"
@@ -227,6 +269,7 @@ import {
   IonNote,
   IonBadge,
   IonToast,
+  IonModal,
 } from '@ionic/vue';
 import {
   schoolOutline,
@@ -242,13 +285,14 @@ import {
   lockClosedOutline,
   searchOutline,
   arrowBackOutline,
+  funnelOutline,
+  closeOutline,
 } from 'ionicons/icons';
 import { NativeService, ImpactStyle } from '@/services/native';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { CAMPUS_KEY_LINKS, type CampusKeyLink } from '@/services/campusLinks';
 import LibrarySpaceModal from '@/components/campus/LibrarySpaceModal.vue';
 import {
-  SERVICE_CATALOG,
   SOURCE_SYSTEM_SHORT_LABELS,
   getCatalogStats,
   getCategoriesBySystem,
@@ -303,7 +347,9 @@ const totalCount = stats.total;
 const systemStats = stats.bySystem;
 
 const selectedSystem = ref<CampusSourceSystem | 'all'>('all');
-const selectedCategory = ref<string>('all');
+/** 已选分类（多选并集）；为空等价全部分类 */
+const selectedCategories = ref<string[]>([]);
+const showFilterModal = ref(false);
 const searchQuery = ref<string>('');
 
 const showToast = ref(false);
@@ -313,18 +359,22 @@ const toastColor = ref<'success' | 'warning' | 'danger'>('success');
 const hasActiveFilters = computed(
   () =>
     selectedSystem.value !== 'all' ||
-    selectedCategory.value !== 'all' ||
+    selectedCategories.value.length > 0 ||
     searchQuery.value.trim().length > 0
 );
 
+/**
+ * 分类计数随来源与搜索关键词联动（不含分类选择本身，
+ * 否则选中一个分类后其余分类计数会归零无法继续多选）。
+ */
 const availableCategories = computed(() => {
   const categoryNames = getCategoriesBySystem(selectedSystem.value);
   const countMap = new Map<string, number>();
 
-  for (const entry of SERVICE_CATALOG) {
-    if (selectedSystem.value !== 'all' && entry.sourceSystem !== selectedSystem.value) {
-      continue;
-    }
+  for (const entry of searchServiceCatalog({
+    query: searchQuery.value,
+    sourceSystem: selectedSystem.value,
+  })) {
     countMap.set(entry.category, (countMap.get(entry.category) ?? 0) + 1);
   }
 
@@ -334,11 +384,18 @@ const availableCategories = computed(() => {
   }));
 });
 
+/** 弹层平铺类别：计数为 0 的隐藏，已选的保留以便取消 */
+const visibleCategories = computed(() =>
+  availableCategories.value.filter(
+    (cat) => cat.count > 0 || selectedCategories.value.includes(cat.name)
+  )
+);
+
 const filteredEntries = computed(() =>
   searchServiceCatalog({
     query: searchQuery.value,
     sourceSystem: selectedSystem.value,
-    category: selectedCategory.value,
+    categories: selectedCategories.value,
   })
 );
 
@@ -372,18 +429,29 @@ const handleSystemChange = (event: CustomEvent) => {
   const next = event.detail.value as CampusSourceSystem | 'all';
   if (!next) return;
   selectedSystem.value = next;
-  selectedCategory.value = 'all';
+  // 已选分类中不属于新来源的剔除，属于的保留
+  const valid = new Set(getCategoriesBySystem(next));
+  selectedCategories.value = selectedCategories.value.filter((name) => valid.has(name));
   NativeService.selectionChanged();
 };
 
-const selectCategory = (category: string) => {
-  selectedCategory.value = category;
+const isCategorySelected = (name: string) => selectedCategories.value.includes(name);
+
+const toggleCategory = (name: string) => {
+  selectedCategories.value = isCategorySelected(name)
+    ? selectedCategories.value.filter((n) => n !== name)
+    : [...selectedCategories.value, name];
+  NativeService.selectionChanged();
+};
+
+const clearCategories = () => {
+  selectedCategories.value = [];
   NativeService.selectionChanged();
 };
 
 const resetFilters = () => {
   selectedSystem.value = 'all';
-  selectedCategory.value = 'all';
+  selectedCategories.value = [];
   searchQuery.value = '';
   NativeService.selectionChanged();
 };
@@ -531,25 +599,37 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   --padding-bottom: 4px;
 }
 
-.category-chips-bar {
+.filter-entry-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 6px 12px 10px;
   background: var(--ion-toolbar-background, var(--ion-background-color));
   border-bottom: 1px solid var(--tj-border-subtle);
-  -webkit-overflow-scrolling: touch;
 }
 
-.category-chips-bar::-webkit-scrollbar {
-  display: none;
-}
-
-.category-chips-bar ion-chip {
-  flex-shrink: 0;
+.filter-entry-bar ion-chip {
   margin: 0;
-  height: 30px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.filter-category h4 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+
+.filter-chips-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-chips-row ion-chip {
+  margin: 0;
+  height: 28px;
   font-size: 12px;
 }
 

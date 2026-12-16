@@ -346,5 +346,7 @@ export interface ServiceCatalogQuery {
   query?: string;
   sourceSystem?: CampusSourceSystem | 'all';
   category?: string;
+  /** 分类多选（并集）；为空或不传等价全部分类，与 category 同时传时取交集 */
+  categories?: readonly string[];
   section?: ServiceCatalogSection | 'all';
 }

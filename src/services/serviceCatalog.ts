@@ -1041,8 +1041,11 @@ export function searchServiceCatalog(options: ServiceCatalogQuery = {}): Service
     query = '',
     sourceSystem = 'all',
     category = 'all',
+    categories,
     section = 'all',
   } = options;
+  const categorySet =
+    categories && categories.length > 0 ? new Set(categories) : null;
 
   const terms = query
     .trim()
@@ -1055,6 +1058,9 @@ export function searchServiceCatalog(options: ServiceCatalogQuery = {}): Service
       return false;
     }
     if (category && category !== 'all' && entry.category !== category) {
+      return false;
+    }
+    if (categorySet && !categorySet.has(entry.category)) {
       return false;
     }
     if (section !== 'all' && entry.section !== section) {
