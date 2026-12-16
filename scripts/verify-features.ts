@@ -55,6 +55,8 @@ import {
   parseSeatQuickSelect,
   parseSeatSegments,
   parseSeatList,
+  parseSeatMapImages,
+  seatMapImageFor,
 } from '../src/services/librarySpace';
 import { useCampusServiceStore } from '../src/stores/campusService';
 import { useScheduleStore } from '../src/stores/schedule';
@@ -946,12 +948,23 @@ async function testFeatures() {
     seatSegs.length === 2 && seatSegs[0].id === '1481575' &&
     seatSegs[0].day === '2026-12-13' && seatSegs[1].start === '08:00');
   const seatList = parseSeatList([
-    { id: '8526', no: '169', name: '169', status: '1', status_name: '空闲' },
+    { id: '8526', no: '169', name: '169', status: '1', status_name: '空闲', point_x: 12.5, point_y: '30', width: 2, height: 3, in_label: 1 },
     { id: '8527', no: '170', name: '170', status: '2', status_name: '已预约' },
+    { id: '8528', no: '171', name: '171', status: '1', status_name: '空闲', in_label: 0 },
     { no: '无 id' },
   ]);
   check('图书馆座位：座位列表解析（空闲判定）',
-    seatList.length === 2 && seatList[0].free === true && seatList[1].free === false);
+    seatList.length === 3 && seatList[0].free === true && seatList[1].free === false);
+  check('图书馆座位：平面图坐标解析与 in_label 不可点选',
+    seatList[0].x === 12.5 && seatList[0].y === 30 && seatList[0].w === 2 && seatList[0].h === 3 &&
+    seatList[1].x === null && seatList[2].free === false && seatList[2].inLabel === false);
+  const seatMapImgs = parseSeatMapImages({ free: '/img/free.png', book: 'https://x/book.png', config: '/img/sel.png' });
+  check('图书馆座位：平面图底图解析与状态映射',
+    !!seatMapImgs && seatMapImgs.free.endsWith('/img/free.png') &&
+    seatMapImageFor(seatList[0], seatMapImgs, false) === seatMapImgs.free &&
+    seatMapImageFor(seatList[1], seatMapImgs, false) === seatMapImgs.book &&
+    seatMapImageFor(seatList[0], seatMapImgs, true) === seatMapImgs.config &&
+    parseSeatMapImages({}) === null);
   const librarySpaceSrc = readFileSync(
     resolve(process.cwd(), 'src/services/librarySpace.ts'), 'utf-8');
   check('接线：图书馆空间 OAuth 入口与 cas 换 token、bearer 鉴权',

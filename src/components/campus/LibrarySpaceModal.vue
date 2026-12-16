@@ -143,7 +143,36 @@
             <ion-list-header>
               <ion-label>座位（空余 {{ seats.filter((s) => s.free).length }}/{{ seats.length }}）</ion-label>
             </ion-list-header>
-            <div class="seat-grid">
+            <div class="filter-row" v-if="seatMapAvailable">
+              <div class="chip-scroll">
+                <button type="button" class="f-chip" :class="{ active: seatView === 'map' }" @click="seatView = 'map'">平面图</button>
+                <button type="button" class="f-chip" :class="{ active: seatView === 'list' }" @click="seatView = 'list'">列表</button>
+                <template v-if="seatView === 'map'">
+                  <button type="button" class="f-chip" @click="seatZoom = Math.max(1, seatZoom - 0.5)">缩小</button>
+                  <button type="button" class="f-chip" @click="seatZoom = Math.min(4, seatZoom + 0.5)">放大</button>
+                </template>
+              </div>
+            </div>
+            <div v-if="seatView === 'map' && seatMapAvailable" class="seat-map-scroll">
+              <div ref="seatMapBox" class="seat-map" :style="{ width: `${seatZoom * 100}%` }">
+                <img :src="seatMapImages!.free" class="seat-map-bg" alt="" @load="measureSeatMap" />
+                <button
+                  v-for="s in mappedSeats"
+                  :key="s.id"
+                  type="button"
+                  class="seat-map-item"
+                  :class="{ active: seatId === s.id }"
+                  :disabled="!s.free"
+                  :aria-label="s.name"
+                  :style="seatMapStyle(s)"
+                  @click="seatId = s.id"
+                ></button>
+              </div>
+            </div>
+            <p v-if="seatView === 'map' && seatMapAvailable" class="hint seat-map-hint">
+              已选：{{ seats.find((s) => s.id === seatId)?.name || '-' }}
+            </p>
+            <div v-else class="seat-grid">
               <button
                 v-for="s in seats"
                 :key="s.id"
@@ -286,7 +315,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import {
   IonModal,
   IonHeader,
@@ -320,6 +349,8 @@ import {
   type SeatPlace,
   type SeatSegment,
   type SeatItem,
+  type SeatMapImages,
+  seatMapImageFor,
 } from '@/services/librarySpace';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { NativeService, ImpactStyle } from '@/services/native';
@@ -361,6 +392,35 @@ const seatSegmentId = ref('');
 const seats = ref<SeatItem[]>([]);
 const seatId = ref('');
 const seatLoading = ref(false);
+const seatView = ref<'map' | 'list'>('map');
+const seatZoom = ref(1);
+const seatMapImages = ref<SeatMapImages | null>(null);
+const seatMapBox = ref<HTMLElement | null>(null);
+const seatMapSize = ref({ w: 0, h: 0 });
+const mappedSeats = computed(() =>
+  seats.value.filter((s) => s.x != null && s.y != null && s.w != null && s.h != null)
+);
+const seatMapAvailable = computed(() => !!seatMapImages.value && mappedSeats.value.length > 0);
+const measureSeatMap = () => {
+  const el = seatMapBox.value;
+  if (el) seatMapSize.value = { w: el.clientWidth, h: el.clientHeight };
+};
+watch(seatZoom, () => nextTick(measureSeatMap));
+const seatMapStyle = (s: SeatItem) => {
+  const { w: cw, h: ch } = seatMapSize.value;
+  const left = ((s.x ?? 0) / 100) * cw;
+  const top = ((s.y ?? 0) / 100) * ch;
+  const img = seatMapImages.value ? seatMapImageFor(s, seatMapImages.value, seatId.value === s.id) : '';
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${((s.w ?? 0) / 100) * cw}px`,
+    height: `${((s.h ?? 0) / 100) * ch}px`,
+    backgroundImage: img ? `url("${img}")` : '',
+    backgroundPosition: `-${left}px -${top}px`,
+    backgroundSize: `${cw}px auto`,
+  };
+};
 
 const seatFloors = computed(() =>
   seatStorey.value.filter((f) => f.parentId === seatPremisesId.value)
@@ -410,7 +470,14 @@ const loadSeats = async () => {
   }
   seatLoading.value = true;
   try {
-    seats.value = await LibrarySpaceService.fetchSeats(seatAreaId.value, seg);
+    const [list, images] = await Promise.all([
+      LibrarySpaceService.fetchSeats(seatAreaId.value, seg),
+      LibrarySpaceService.fetchSeatMap(seatAreaId.value),
+    ]);
+    seats.value = list;
+    seatMapImages.value = images;
+    seatZoom.value = 1;
+    nextTick(measureSeatMap);
     if (!seats.value.some((s) => s.id === seatId.value && s.free)) seatId.value = '';
   } finally {
     seatLoading.value = false;
@@ -697,6 +764,35 @@ watch(
   background: var(--tj-primary-soft-bg);
   color: var(--tj-primary-soft-text);
   font-weight: 700;
+}
+.seat-map-scroll {
+  overflow: auto;
+  margin: 4px 16px;
+  border: 1px solid var(--tj-border-subtle);
+  border-radius: 8px;
+  max-height: 60vh;
+}
+.seat-map {
+  position: relative;
+  min-width: 100%;
+}
+.seat-map-bg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.seat-map-item {
+  position: absolute;
+  border: none;
+  padding: 0;
+  background-repeat: no-repeat;
+  background-color: transparent;
+}
+.seat-map-item:disabled {
+  opacity: 1;
+}
+.seat-map-hint {
+  padding: 0 16px;
 }
 .seat-grid {
   display: grid;

@@ -241,6 +241,52 @@ export interface SeatItem {
   status: string;
   statusName: string;
   free: boolean;
+  /** 平面图坐标（百分比，官方 seat-map 组件同字段）；无坐标时为 null。 */
+  x: number | null;
+  y: number | null;
+  w: number | null;
+  h: number | null;
+  /** in_label=1 才可点选（官网同规则）；字段缺失按 1。 */
+  inLabel: boolean;
+}
+
+/** 平面图各状态底图（POST /api/seat/map {id:区域id}，官网 seat-map 同接口）。 */
+export interface SeatMapImages {
+  free: string;
+  book: string;
+  use: string;
+  close: string;
+  leave: string;
+  not: string;
+  config: string;
+}
+
+export function parseSeatMapImages(raw: unknown): SeatMapImages | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const url = (v: unknown) => {
+    const t = String(v ?? '').trim();
+    if (!t) return '';
+    return /^https?:\/\//.test(t) ? t : `${LIBRARY_SPACE_BASE_URL}${t.startsWith('/') ? '' : '/'}${t}`;
+  };
+  const out: SeatMapImages = {
+    free: url(r.free), book: url(r.book), use: url(r.use), close: url(r.close),
+    leave: url(r.leave), not: url(r.not), config: url(r.config),
+  };
+  return out.free ? out : null;
+}
+
+/** 状态码→底图（官网 seat-map k() 同映射）。 */
+export function seatMapImageFor(seat: SeatItem, images: SeatMapImages, selected: boolean): string {
+  if (selected) return images.config || images.free;
+  if (!seat.inLabel) return images.not;
+  const st = Number(seat.status);
+  if (st === 1) return images.free;
+  if (st === 7) return images.leave;
+  if ([2, 10, 11].includes(st)) return images.book;
+  if ([6, 8, 9].includes(st)) return images.use;
+  if ([3, 4, 5].includes(st)) return images.close;
+  return images.not;
 }
 
 export function parseSeatList(raw: unknown): SeatItem[] {
@@ -253,13 +299,22 @@ export function parseSeatList(raw: unknown): SeatItem[] {
     if (!id) continue;
     const status = String(r.status ?? '');
     const statusName = String(r.status_name ?? '');
+    const num = (v: unknown) => {
+      const n = Number(v);
+      return v === '' || v == null || !Number.isFinite(n) ? null : n;
+    };
     out.push({
       id,
       no: String(r.no ?? ''),
       name: String(r.name ?? r.no ?? id),
       status,
       statusName,
-      free: status === '1' || statusName === '空闲',
+      free: (status === '1' || statusName === '空闲') && String(r.in_label ?? '1') === '1',
+      x: num(r.point_x),
+      y: num(r.point_y),
+      w: num(r.width),
+      h: num(r.height),
+      inLabel: String(r.in_label ?? '1') === '1',
     });
   }
   return out;
@@ -579,6 +634,15 @@ export class LibrarySpaceService {
         endTime: segment.end,
       })
     );
+  }
+
+  /** 区域平面图底图（各状态一张整图，座位按坐标裁切显示）。 */
+  static async fetchSeatMap(areaId: string): Promise<SeatMapImages | null> {
+    try {
+      return parseSeatMapImages(await this.postOk('/api/seat/map', { id: areaId }));
+    } catch {
+      return null;
+    }
   }
 
   /**
