@@ -14,7 +14,7 @@ import { formatCacheAge, isCacheStale, CACHE_STALE_AFTER_MS } from '@/utils/cach
 /**
  * 缓存新鲜度标注（功能 3）。
  * props.updatedAt 为缓存更新时间戳（毫秒），null 表示无缓存。
- * 每 30 秒刷新一次文字；超过 1 天未更新标“已过期”。
+ * 每 30 秒刷新一次文字；超过 30 天未更新标“已过期”。
  */
 const props = defineProps<{
   updatedAt: number | null;

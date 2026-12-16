@@ -182,6 +182,8 @@ function drawRoundRect(
 export interface DrawTimetableOptions {
   /** 周次标签（如 '第 5 周'），写在左上角。 */
   weekLabel?: string;
+  /** 纵向偏移（联表拼接时每张分表的起始 y）。 */
+  offsetY?: number;
   /** 背景色（默认白）。 */
   background?: string;
 }
@@ -198,37 +200,38 @@ export function drawTimetable(
   const { width, height, colWidth, tiles, dayX } = layout;
   const { headerHeight, timeColWidth, rowHeight, sectionCount, tileRadius } = TIMETABLE_IMAGE;
   const dayNames = ['一', '二', '三', '四', '五', '六', '日'];
+  const oy = options.offsetY ?? 0;
 
   // 背景
   ctx.fillStyle = options.background ?? '#ffffff';
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, oy, width, height);
 
   // 表头
   ctx.fillStyle = '#f2f4f7';
-  ctx.fillRect(0, 0, width, headerHeight);
+  ctx.fillRect(0, oy, width, headerHeight);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#333333';
   ctx.font = '600 24px sans-serif';
-  ctx.fillText(options.weekLabel ?? '', timeColWidth / 2 + 8, headerHeight / 2);
+  ctx.fillText(options.weekLabel ?? '', timeColWidth / 2 + 8, oy + headerHeight / 2);
   ctx.font = '600 22px sans-serif';
   for (let d = 0; d < 7; d++) {
-    ctx.fillText(`周${dayNames[d]}`, dayX[d] + colWidth / 2, headerHeight / 2);
+    ctx.fillText(`周${dayNames[d]}`, dayX[d] + colWidth / 2, oy + headerHeight / 2);
   }
 
   // 网格线
   ctx.fillStyle = '#e3e6ea';
   for (let sec = 0; sec <= sectionCount; sec++) {
-    ctx.fillRect(0, headerHeight + sec * rowHeight, width, 1);
+    ctx.fillRect(0, oy + headerHeight + sec * rowHeight, width, 1);
   }
   for (let d = 0; d <= 7; d++) {
-    ctx.fillRect(timeColWidth + d * colWidth, 0, 1, height);
+    ctx.fillRect(timeColWidth + d * colWidth, oy, 1, height);
   }
 
   // 左侧节次列
   ctx.textAlign = 'center';
   for (let sec = 1; sec <= sectionCount; sec++) {
-    const y = headerHeight + (sec - 1) * rowHeight + rowHeight / 2;
+    const y = oy + headerHeight + (sec - 1) * rowHeight + rowHeight / 2;
     ctx.fillStyle = '#333333';
     ctx.font = '700 20px sans-serif';
     ctx.fillText(String(sec), timeColWidth / 2, y - 10);
@@ -246,14 +249,14 @@ export function drawTimetable(
   for (const tile of tiles) {
     const { course, x, y, width: w, height: h, color } = tile;
     ctx.fillStyle = hexToRgba(color, 0.16);
-    drawRoundRect(ctx, x, y, w, h, tileRadius);
+    drawRoundRect(ctx, x, oy + y, w, h, tileRadius);
     ctx.fillStyle = color;
-    ctx.fillRect(x, y, 5, h);
+    ctx.fillRect(x, oy + y, 5, h);
     ctx.fillStyle = '#222222';
     ctx.font = '700 19px sans-serif';
     const nameLines = wrapText(ctx, course.name, w - 18, 3);
     nameLines.forEach((line, i) => {
-      ctx.fillText(line, x + 12, y + 10 + i * 24);
+      ctx.fillText(line, x + 12, oy + y + 10 + i * 24);
     });
     const metaY = y + 10 + nameLines.length * 24 + 2;
     ctx.fillStyle = '#555555';
@@ -261,7 +264,7 @@ export function drawTimetable(
     if (course.location) {
       const locLines = wrapText(ctx, course.location, w - 18, 2);
       locLines.forEach((line, i) => {
-        ctx.fillText(line, x + 12, metaY + i * 20);
+        ctx.fillText(line, x + 12, oy + metaY + i * 20);
       });
     }
   }
@@ -302,10 +305,14 @@ export async function exportTimetablePng(
   if (!ctx) throw new Error('Canvas 2D 上下文不可用');
   drawTimetable(ctx, layout, { weekLabel: `第 ${week} 周` });
 
+  const name = fileName || `TJLoader_Week${week}_Timetable.png`;
+  await shareOrDownloadPng(canvas, name);
+  return true;
+}
+
+async function shareOrDownloadPng(canvas: HTMLCanvasElement, name: string): Promise<void> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('生成 PNG 图片失败');
-  const name = fileName || `TJLoader_Week${week}_Timetable.png`;
-
   if (Capacitor.isNativePlatform()) {
     const base64 = await blobToBase64(blob);
     const saved = await Filesystem.writeFile({
@@ -314,13 +321,12 @@ export async function exportTimetablePng(
       directory: Directory.Cache,
     });
     await Share.share({
-      title: '周课表图片',
+      title: '课表图片',
       url: saved.uri,
       dialogTitle: '分享课表图片',
     });
-    return true;
+    return;
   }
-
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement('a');
@@ -332,5 +338,151 @@ export async function exportTimetablePng(
   } finally {
     URL.revokeObjectURL(url);
   }
-  return true;
+}
+
+/** 一张分表：课程集合相同的若干周归并。 */
+export interface TimetableWeekGroup {
+  /** 适用周次（升序）。 */
+  weeks: number[];
+  /** 标题标签，如「第 1–12 周单周」。 */
+  label: string;
+  /** 代表周（取最小周次，渲染该周课表即代表全组）。 */
+  representativeWeek: number;
+}
+
+/**
+ * 把周次集合压缩成标题表达：优先区间+单双，其次连续区间，最后列举。
+ * 例：[1,3,5,7] → 第 1–7 周单周；[1..12] → 第 1–12 周；[1,3,9,11] → 第 1、3、9、11 周。
+ */
+export function formatWeekSetLabel(weeks: number[]): string {
+  const ws = [...new Set(weeks)].sort((a, b) => a - b);
+  if (ws.length === 0) return '';
+  if (ws.length === 1) return `第 ${ws[0]} 周`;
+
+  const candidates: string[] = [];
+  // 列举
+  candidates.push(`第 ${ws.join('、')} 周`);
+  // 连续区间（可多段）
+  const runs: Array<[number, number]> = [];
+  let start = ws[0];
+  let prev = ws[0];
+  for (let i = 1; i < ws.length; i++) {
+    if (ws[i] === prev + 1) {
+      prev = ws[i];
+    } else {
+      runs.push([start, prev]);
+      start = prev = ws[i];
+    }
+  }
+  runs.push([start, prev]);
+  candidates.push(
+    runs.map(([a, b]) => (a === b ? `第 ${a} 周` : `第 ${a}–${b} 周`)).join('、')
+  );
+  // 单双拆分：奇偶各自成等差（步长 2）区间
+  const parityPart = (list: number[], parityName: string): string | null => {
+    if (list.length === 0) return '';
+    if (list.length >= 3 && list.every((w, i) => i === 0 || w === list[i - 1] + 2)) {
+      return `第 ${list[0]}–${list[list.length - 1]} 周${parityName}`;
+    }
+    return null;
+  };
+  const odd = ws.filter((w) => w % 2 === 1);
+  const even = ws.filter((w) => w % 2 === 0);
+  const oddPart = parityPart(odd, '单周');
+  const evenPart = parityPart(even, '双周');
+  if (oddPart !== null && evenPart !== null && (oddPart || evenPart)) {
+    candidates.push([oddPart, evenPart].filter(Boolean).join('、'));
+  }
+  // 取最短表达
+  return candidates.sort((a, b) => a.length - b.length)[0];
+}
+
+/**
+ * 全学期按「每周课程集合相同」归并分表。
+ * 以每门课 weeks 数组为准：单双周交替、短周期课（1–12 周选修、四周形势与政策等）
+ * 开始/结束都会使集合变化，从而自然分表；集合完全一致的周共用一张表。
+ * 无课周不生成分表。结果按最小周次升序。
+ */
+export function groupWeeksByCourseSet(courses: Course[]): TimetableWeekGroup[] {
+  const valid = courses.filter(
+    (c) => c.weeks && c.weeks.length > 0 && c.dayOfWeek >= 1 && c.dayOfWeek <= 7
+  );
+  if (valid.length === 0) return [];
+  const maxWeek = Math.max(...valid.flatMap((c) => c.weeks));
+  const bySignature = new Map<string, number[]>();
+  for (let week = 1; week <= maxWeek; week++) {
+    const keys = valid
+      .filter((c) => c.weeks.includes(week))
+      .map((c) => `${c.id}|${c.dayOfWeek}|${c.startSection}-${c.endSection}`)
+      .sort();
+    if (keys.length === 0) continue;
+    const signature = keys.join(';');
+    const list = bySignature.get(signature) ?? [];
+    list.push(week);
+    bySignature.set(signature, list);
+  }
+  return [...bySignature.values()]
+    .map((weeks) => ({
+      weeks,
+      label: formatWeekSetLabel(weeks),
+      representativeWeek: weeks[0],
+    }))
+    .sort((a, b) => a.representativeWeek - b.representativeWeek);
+}
+
+/** 联表单张图高度上限（iOS Canvas 安全值以内）；超限分图导出。 */
+export const COMBINED_IMAGE_MAX_HEIGHT = 16000;
+const COMBINED_TITLE_HEIGHT = 64;
+const COMBINED_GAP = 24;
+
+/**
+ * 导出全学期联表图片：各分表纵向拼接为一张长图，每张带适用周次标题。
+ * 总高度超 Canvas 上限时按分表切成多张依次导出。返回导出的图片张数（0 = 无课程）。
+ */
+export async function exportCombinedTimetablePng(courses: Course[]): Promise<number> {
+  const groups = groupWeeksByCourseSet(courses);
+  if (groups.length === 0) return 0;
+  if (typeof document === 'undefined') {
+    throw new Error('当前环境不支持 Canvas 图片导出');
+  }
+  const tableHeight = TIMETABLE_IMAGE.headerHeight + TIMETABLE_IMAGE.sectionCount * TIMETABLE_IMAGE.rowHeight;
+  const blockHeight = COMBINED_TITLE_HEIGHT + tableHeight + COMBINED_GAP;
+
+  // 按高度上限切分
+  const chunks: TimetableWeekGroup[][] = [];
+  let current: TimetableWeekGroup[] = [];
+  for (const group of groups) {
+    if (current.length > 0 && (current.length + 1) * blockHeight > COMBINED_IMAGE_MAX_HEIGHT) {
+      chunks.push(current);
+      current = [];
+    }
+    current.push(group);
+  }
+  if (current.length > 0) chunks.push(current);
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    const canvas = document.createElement('canvas');
+    canvas.width = TIMETABLE_IMAGE.width;
+    canvas.height = chunk.length * blockHeight - COMBINED_GAP;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D 上下文不可用');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    chunk.forEach((group, idx) => {
+      const top = idx * blockHeight;
+      ctx.fillStyle = '#005bac';
+      ctx.fillRect(0, top, canvas.width, COMBINED_TITLE_HEIGHT);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 30px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(group.label, 24, top + COMBINED_TITLE_HEIGHT / 2);
+      const layout = computeTimetableLayout(courses, group.representativeWeek);
+      drawTimetable(ctx, layout, { offsetY: top + COMBINED_TITLE_HEIGHT });
+    });
+    const suffix = chunks.length > 1 ? `_${i + 1}of${chunks.length}` : '';
+    await shareOrDownloadPng(canvas, `TJLoader_Timetable_AllWeeks${suffix}.png`);
+  }
+  return chunks.length;
 }

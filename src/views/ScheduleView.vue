@@ -65,7 +65,7 @@
 
       <!-- ====================== 视图 1：课程表 ====================== -->
       <div v-if="activeSegment === 'schedule'">
-        <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 1 天标已过期） -->
+        <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 30 天标已过期） -->
         <div class="cache-bar">
           <cache-age-label :updated-at="scheduleStore.lastUpdatedAt" />
           <span class="cache-hint">离线可查看已缓存课表</span>
@@ -564,7 +564,7 @@
       <ion-modal :is-open="showExportModal" @didDismiss="showExportModal = false" class="export-modal">
         <ion-header>
           <ion-toolbar color="primary">
-            <ion-title>导出到系统日历</ion-title>
+            <ion-title>导出与同步</ion-title>
             <ion-buttons slot="end">
               <ion-button @click="showExportModal = false">
                 <ion-icon slot="icon-only" :icon="closeOutline"></ion-icon>
@@ -610,7 +610,7 @@
 
           <ion-button expand="block" color="primary" class="ion-margin-top" @click="handlePerformExport">
             <ion-icon slot="start" :icon="calendarOutline"></ion-icon>
-            生成并导出课程 (.ics)
+            导出课程（.ics）
           </ion-button>
 
           <ion-button
@@ -621,19 +621,30 @@
             @click="handlePerformExamExport"
           >
             <ion-icon slot="start" :icon="schoolOutline"></ion-icon>
-            {{ `生成并导出考试 (.ics，${timedExamCount} 场)` }}
+            导出考试（.ics）
           </ion-button>
 
-          <!-- 功能 5：周课表图片导出（PNG，可保存/分享） -->
+          <ion-segment
+            class="ion-margin-top"
+            :value="imageExportMode"
+            @ionChange="imageExportMode = $event.detail.value === 'combined' ? 'combined' : 'current'"
+          >
+            <ion-segment-button value="current">
+              <ion-label>当前周</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="combined">
+              <ion-label>全学期联表</ion-label>
+            </ion-segment-button>
+          </ion-segment>
           <ion-button
             expand="block"
             color="tertiary"
             class="ion-margin-top"
-            :disabled="scheduleStore.coursesForCurrentWeek.length === 0"
+            :disabled="coursesForImport.length === 0"
             @click="handleExportTimetableImage"
           >
             <ion-icon slot="start" :icon="imageOutline"></ion-icon>
-            {{ `导出第 ${scheduleStore.currentWeek} 周课表图片 (.png)` }}
+            导出课表图片（.png）
           </ion-button>
 
           <ion-item-divider class="ion-margin-top">
@@ -711,7 +722,7 @@
               class="ion-margin-top"
             >
               <ion-icon slot="start" :icon="schoolOutline"></ion-icon>
-              {{ syncing ? '同步中…' : `同步考试到系统日历（${timedExamCount} 场）` }}
+              {{ syncing ? '同步中…' : '同步考试到系统日历' }}
             </ion-button>
             <div class="sync-row">
               <ion-button
@@ -808,7 +819,7 @@ import { DndReminderService } from '@/services/dndReminder';
 import type { Course, ScheduleTermOption } from '@/types/campus';
 import { NativeService, ImpactStyle, NotificationType } from '@/services/native';
 import { generateScheduleIcs, generateExamIcs, downloadOrShareIcs, TONGJI_SECTION_TIMES } from '@/utils/calendar';
-import { exportTimetablePng } from '@/utils/timetableImage';
+import { exportTimetablePng, exportCombinedTimetablePng } from '@/utils/timetableImage';
 import { formatTermLabel } from '@/utils/gradeDisplay';
 import { formatTermShortLabel } from '@/utils/termOptions';
 import {
@@ -911,6 +922,8 @@ watch(
   }
 );
 const exportCalendarName = ref('同济大学课程表');
+// 课表图片导出范围：当前周 / 全学期联表（按课程集合归并分表拼接）
+const imageExportMode = ref<'current' | 'combined'>('current');
 // 是否写入专用日历（TJLoader 课表 / TJLoader 考试），默认关闭；开启后首次同步会申请完整日历权限
 const useDedicatedCalendar = ref(false);
 // 自定义专用日历名称（课程/考试分别可改，持久化，默认 TJLoader 课表/考试）
@@ -1495,15 +1508,23 @@ const handlePerformExamExport = async () => {
   }
 };
 
-// 功能 5：导出当前周课表图片（PNG）
+// 导出课表图片（PNG）：当前周单张，或全学期按课程集合归并的联表长图。
+// 与 .ics 一致，作用于勾选后的课程（coursesForImport）。
 const handleExportTimetableImage = async () => {
   try {
     const week = scheduleStore.currentWeek;
-    const success = await exportTimetablePng(scheduleStore.courses, week);
+    let success: boolean;
+    let successText: string;
+    if (imageExportMode.value === 'combined') {
+      const count = await exportCombinedTimetablePng(coursesForImport.value);
+      success = count > 0;
+      successText = count > 1 ? `全学期联表已导出（${count} 张）` : '全学期联表已导出';
+    } else {
+      success = await exportTimetablePng(coursesForImport.value, week);
+      successText = `第 ${week} 周课表图片已导出`;
+    }
     showExportModal.value = false;
-    toastMessage.value = success
-      ? `第 ${week} 周课表图片已导出`
-      : `第 ${week} 周暂无课程，无法导出图片`;
+    toastMessage.value = success ? successText : '暂无课程，无法导出图片';
     showToast.value = true;
     await NativeService.notification(success ? NotificationType.Success : NotificationType.Warning);
   } catch (err: any) {

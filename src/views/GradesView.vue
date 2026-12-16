@@ -17,7 +17,7 @@
         <ion-refresher-content pulling-text="下拉刷新成绩..." refreshing-spinner="circles"></ion-refresher-content>
       </ion-refresher>
 
-      <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 1 天标已过期） -->
+      <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 30 天标已过期） -->
       <div class="cache-bar">
         <cache-age-label :updated-at="gradesStore.lastUpdatedAt" />
         <span class="cache-hint">离线可查看已缓存成绩</span>

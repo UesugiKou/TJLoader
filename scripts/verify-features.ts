@@ -26,6 +26,8 @@ import {
 import {
   computeTimetableLayout,
   drawTimetable,
+  groupWeeksByCourseSet,
+  formatWeekSetLabel,
   colorForCourse,
   TIMETABLE_IMAGE,
   type TimetableDrawContext,
@@ -111,11 +113,13 @@ async function testFeatures() {
   check('3 小时前', formatCacheAge(now.getTime() - 3 * 60 * 60 * 1000, now) === '3 小时前更新');
   check('2 天前', formatCacheAge(now.getTime() - 2 * 24 * 60 * 60 * 1000, now) === '2 天前更新');
   check('未来时间戳按刚刚更新处理', formatCacheAge(now.getTime() + 60 * 1000, now) === '刚刚更新');
-  check('缓存过期阈值为 24 小时', CACHE_STALE_AFTER_MS === 24 * 60 * 60 * 1000);
+  check('缓存过期阈值为 30 天', CACHE_STALE_AFTER_MS === 30 * 24 * 60 * 60 * 1000);
   check('无缓存视为过期', isCacheStale(null, now) === true);
   check('1 小时内缓存未过期', isCacheStale(now.getTime() - 60 * 60 * 1000, now) === false);
-  check('25 小时前缓存已过期', isCacheStale(now.getTime() - 25 * 60 * 60 * 1000, now) === true);
-  check('过期标签含“已过期”', formatCacheLabel(now.getTime() - 25 * 60 * 60 * 1000, now).startsWith('已过期'));
+  check('25 小时前缓存未过期', isCacheStale(now.getTime() - 25 * 60 * 60 * 1000, now) === false);
+  check('29 天前缓存未过期', isCacheStale(now.getTime() - 29 * 24 * 60 * 60 * 1000, now) === false);
+  check('31 天前缓存已过期', isCacheStale(now.getTime() - 31 * 24 * 60 * 60 * 1000, now) === true);
+  check('过期标签含“已过期”', formatCacheLabel(now.getTime() - 31 * 24 * 60 * 60 * 1000, now).startsWith('已过期'));
   check('未过期标签为更新时间', formatCacheLabel(now.getTime() - 30 * 60 * 1000, now) === '30 分钟前更新');
   console.log('');
 
@@ -211,6 +215,29 @@ async function testFeatures() {
   check('绘制含地点', drawnTexts.some((t) => t.includes('测试楼 101')));
   check('绘制含节次数字', drawnTexts.includes('1'));
   check('绘制有矩形调用', drawnRects.length > 0);
+  // 全学期联表归并：每周课 + 单周课 + 双周课 + 1–12 周选修 + 5–8 周短课（形势与政策型）
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const combinedCourses = [
+    testCourse({ id: 'WEEKLY', name: '每周课程', dayOfWeek: 1, weeks: range(1, 16) }),
+    testCourse({ id: 'ODD', name: '单周课程', dayOfWeek: 2, weeks: range(1, 15).filter((w) => w % 2 === 1) }),
+    testCourse({ id: 'EVEN', name: '双周课程', dayOfWeek: 3, weeks: range(2, 16).filter((w) => w % 2 === 0) }),
+    testCourse({ id: 'ELECTIVE', name: '选修课程', dayOfWeek: 4, weeks: range(1, 12) }),
+    testCourse({ id: 'SHORT', name: '短周期课程', dayOfWeek: 5, weeks: range(5, 8) }),
+  ];
+  const groups = groupWeeksByCourseSet(combinedCourses);
+  check('联表归并为 6 张分表', groups.length === 6, `实际 ${groups.length}：${groups.map((g) => g.label).join('；')}`);
+  check(
+    '分表周次归并正确',
+    JSON.stringify(groups.map((g) => g.weeks)) ===
+      JSON.stringify([[1, 3, 9, 11], [2, 4, 10, 12], [5, 7], [6, 8], [13, 15], [14, 16]])
+  );
+  check('代表周为组内最小周', groups.every((g) => g.representativeWeek === g.weeks[0]));
+  check('单周区间标签压缩', formatWeekSetLabel([1, 3, 5, 7, 9, 11]) === '第 1–11 周单周');
+  check('双周区间标签压缩', formatWeekSetLabel([2, 4, 6, 8]) === '第 2–8 周双周');
+  check('连续区间标签', formatWeekSetLabel(range(1, 12)) === '第 1–12 周');
+  check('单周标签', formatWeekSetLabel([5]) === '第 5 周');
+  check('压不了时列举周次', formatWeekSetLabel([1, 3, 9, 11]) === '第 1、3、9、11 周');
+  check('无课程无分表', groupWeeksByCourseSet([]).length === 0);
   console.log('');
 
   // ---------- 功能 7：勿扰提醒 ----------
