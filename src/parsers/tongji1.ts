@@ -593,7 +593,50 @@ export class Tongji1SystemParser extends BaseCampusParser {
       return `${cnMatch[1]}-${cnMatch[2]}-${termDigit}`;
     }
 
+    // 季节学期表述：「2024-2025学年秋季学期」→ 第 1 学期，春季 → 第 2 学期，夏季 → 第 3 学期。
+    const seasonMatch = text.match(/(\d{4})\s*-\s*(\d{4}).*?(秋|春|夏)(?:季)?学期/);
+    if (seasonMatch) {
+      const termDigit = seasonMatch[3] === '秋' ? '1' : seasonMatch[3] === '春' ? '2' : '3';
+      return `${seasonMatch[1]}-${seasonMatch[2]}-${termDigit}`;
+    }
+
+    // 月份学期表述：「2024-2025年9月学期」→ 第 1 学期（9 月开学），2 月开学 → 第 2 学期，
+    // 7-8 月暑期 → 第 3 学期。
+    const monthMatch = text.match(/(\d{4})\s*-\s*(\d{4}).*?(\d{1,2})\s*月学期/);
+    if (monthMatch) {
+      const month = Number(monthMatch[3]);
+      const termDigit = month === 7 || month === 8 ? '3' : month >= 9 || month === 1 ? '1' : '2';
+      return `${monthMatch[1]}-${monthMatch[2]}-${termDigit}`;
+    }
+
     return text;
+  }
+
+  /**
+   * 解析成绩行的完整学期（学年 + 学期序数）。
+   * getMyGrades 行内自带 term 字段只是学期序数（1/2），不含学年；若优先取它，
+   * 不同学年的同学期会被合并成「1」「2」两组。完整学期在分组的 termName 里，
+   * 故候选里优先取能归一化为 YYYY-YYYY-N 的值（分组继承值在最前），
+   * 裸序数只作无完整信息时的兜底。
+   */
+  private resolveGradeTerm(item: any, inheritedTerm?: string): string {
+    const candidates: unknown[] = [
+      inheritedTerm,
+      item?.calendarName,
+      item?.termName,
+      typeof item?.calendar === 'string' ? item.calendar : undefined,
+      item?.xnxq,
+      item?.semester,
+      item?.term,
+    ];
+    let fallback = '';
+    for (const candidate of candidates) {
+      if (candidate == null || candidate === '') continue;
+      const normalized = this.normalizeTerm(candidate);
+      if (/^\d{4}-\d{4}-[123]$/.test(normalized)) return normalized;
+      if (!fallback && normalized && normalized !== '未知学期') fallback = normalized;
+    }
+    return fallback || '未知学期';
   }
 
   /**
@@ -1622,11 +1665,7 @@ export class Tongji1SystemParser extends BaseCampusParser {
         String(item.courseCode ?? item.code ?? item.kcdm ?? '')
       ) || undefined;
       const credits = Number(item.credit ?? item.credits ?? item.xf ?? 0);
-      const term = this.normalizeTerm(
-        item.calendarName ?? item.termName ?? item.term ?? item.semester ?? item.xnxq ??
-          (typeof item.calendar === 'string' ? item.calendar : undefined) ??
-          inheritedTerm ?? ''
-      );
+      const term = this.resolveGradeTerm(item, inheritedTerm);
       const courseCategory = this.cleanText(item.courseCategory ?? '') || undefined;
       // 2026-12-09 getMyGrades 行字段：课程类别取 courseTypeI18n / courseLabName
       //（courseLabName 可能带 "[…]" 编号前缀，见 queryCourseTag 图例，取时去掉前缀）。

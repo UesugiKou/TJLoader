@@ -1,6 +1,25 @@
 import type { Grade } from '@/types/campus';
 
-export type GradeSortKey = 'serial' | 'score-desc' | 'point-desc' | 'credits-desc' | 'updated-desc';
+export type GradeSortKey =
+  | 'serial'
+  | 'score-desc'
+  | 'score-asc'
+  | 'point-desc'
+  | 'point-asc'
+  | 'credits-desc'
+  | 'credits-asc'
+  | 'updated-desc';
+
+/** 成绩页筛选维度：状态（优秀/通过/不及格）、课程性质（必修/选修）、计分方式（百分制/等级制）。 */
+export type GradeStatusFilter =
+  | 'all'
+  | 'excellent'
+  | 'passed'
+  | 'failed'
+  | 'required'
+  | 'elective'
+  | 'percent'
+  | 'level';
 
 /**
  * 将归一化后的学期编码转换为可读中文标题
@@ -59,6 +78,63 @@ export function isExcellentScore(score: number | string): boolean {
   return ['优', '优秀', 'A', 'A+'].includes(String(score).trim());
 }
 
+/** 是否百分制成绩（数值或纯数字字符串）；等级制为优/良/中/及格等文本。 */
+export function isPercentScore(score: number | string): boolean {
+  if (typeof score === 'number') return Number.isFinite(score);
+  return /^-?\d+(\.\d+)?$/.test(String(score).trim());
+}
+
+/** 单条成绩是否命中筛选（课程性质按 type 文本含必修/选修判定）。 */
+export function matchesGradeFilter(grade: Grade, filter: GradeStatusFilter): boolean {
+  switch (filter) {
+    case 'excellent':
+      return grade.isPassed !== false && isExcellentScore(grade.score);
+    case 'passed':
+      return grade.isPassed !== false;
+    case 'failed':
+      return grade.isPassed === false;
+    case 'required':
+      return (grade.type ?? '').includes('必修');
+    case 'elective':
+      return (grade.type ?? '').includes('选修');
+    case 'percent':
+      return isPercentScore(grade.score);
+    case 'level':
+      return !isPercentScore(grade.score);
+    case 'all':
+    default:
+      return true;
+  }
+}
+
+export function filterGrades(grades: Grade[], filter: GradeStatusFilter): Grade[] {
+  return grades.filter((g) => matchesGradeFilter(g, filter));
+}
+
+/** 各筛选在给定范围（已按学期过滤）内的计数，chips 标注用。 */
+export function countGradeFilters(grades: Grade[]): Record<GradeStatusFilter, number> {
+  const counts: Record<GradeStatusFilter, number> = {
+    all: grades.length,
+    excellent: 0,
+    passed: 0,
+    failed: 0,
+    required: 0,
+    elective: 0,
+    percent: 0,
+    level: 0,
+  };
+  for (const g of grades) {
+    if (matchesGradeFilter(g, 'excellent')) counts.excellent += 1;
+    if (matchesGradeFilter(g, 'passed')) counts.passed += 1;
+    if (matchesGradeFilter(g, 'failed')) counts.failed += 1;
+    if (matchesGradeFilter(g, 'required')) counts.required += 1;
+    if (matchesGradeFilter(g, 'elective')) counts.elective += 1;
+    if (matchesGradeFilter(g, 'percent')) counts.percent += 1;
+    if (matchesGradeFilter(g, 'level')) counts.level += 1;
+  }
+  return counts;
+}
+
 function scoreRankValue(grade: Grade): number {
   if (typeof grade.score === 'number') return grade.score;
   const s = String(grade.score).trim();
@@ -95,10 +171,16 @@ export function sortGrades(grades: Grade[], sortBy: GradeSortKey): Grade[] {
   switch (sortBy) {
     case 'score-desc':
       return copy.sort((a, b) => scoreRankValue(b) - scoreRankValue(a) || b.point - a.point);
+    case 'score-asc':
+      return copy.sort((a, b) => scoreRankValue(a) - scoreRankValue(b) || a.point - b.point);
     case 'point-desc':
       return copy.sort((a, b) => b.point - a.point || b.credits - a.credits);
+    case 'point-asc':
+      return copy.sort((a, b) => a.point - b.point || b.credits - a.credits);
     case 'credits-desc':
       return copy.sort((a, b) => b.credits - a.credits || b.point - a.point);
+    case 'credits-asc':
+      return copy.sort((a, b) => a.credits - b.credits || b.point - a.point);
     case 'updated-desc':
       return copy.sort((a, b) => (b.updatedTime || '').localeCompare(a.updatedTime || ''));
     case 'serial':

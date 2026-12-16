@@ -10,6 +10,8 @@ import {
   formatGradeMeta,
   sortGrades,
   isExcellentScore,
+  filterGrades,
+  countGradeFilters,
 } from '../src/utils/gradeDisplay';
 import { isKnownCampusDomain } from '../src/services/campusHost';
 import {
@@ -831,6 +833,86 @@ async function runTests() {
   assert(isExcellentScore('优') && !isExcellentScore(52), '优秀等级判定正确');
   const sortedByScore = sortGrades(parsedHtmlGrades, 'score-desc');
   assert(sortedByScore[0].name === '工程能力与创新思维(12)', '按成绩降序排序正确');
+
+  // Test 15b: getMyGrades 行内 term 只是学期序数（1/2）时，完整学期取分组 termName，
+  // 跨学年同学期不得合并（2026-12-16 真机：57 门被并成「1」「2」两组）。
+  console.log('\n--- 测试 15b: 成绩学期分组（行内序数不覆盖分组学年）与筛选计数 ---');
+  const crossYearFixture = {
+    code: 200,
+    data: {
+      term: [
+        {
+          termName: '2024-2025学年第一学期',
+          averagePoint: 4.0,
+          creditInfo: [
+            { courseName: '测试课程甲', courseCode: 'T1001', credit: 3, score: 95, gradePoint: 5, isPass: 1, term: 1, courseTypeI18n: '专业必修' },
+            { courseName: '测试课程乙', courseCode: 'T1002', credit: 2, score: '优', gradePoint: 5, isPass: 1, term: '1', courseTypeI18n: '通识选修' },
+          ],
+        },
+        {
+          termName: '2024-2025学年第二学期',
+          averagePoint: 3.5,
+          creditInfo: [
+            { courseName: '测试课程丙', courseCode: 'T1003', credit: 4, score: 52, gradePoint: 0, isPass: 0, term: 2, courseTypeI18n: '专业必修' },
+          ],
+        },
+        {
+          termName: '2025-2026学年第一学期',
+          averagePoint: 4.2,
+          creditInfo: [
+            { courseName: '测试课程丁', courseCode: 'T1004', credit: 1, score: '良', gradePoint: 4, isPass: 1, term: 1, courseTypeI18n: '通识选修' },
+          ],
+        },
+        {
+          termName: '2025-2026学年第二学期',
+          averagePoint: 3.8,
+          creditInfo: [
+            { courseName: '测试课程戊', courseCode: 'T1005', credit: 2.5, score: 88, gradePoint: 4, isPass: 1, term: 2, courseTypeI18n: '专业必修' },
+          ],
+        },
+      ],
+      totalGradePoint: 3.9,
+      actualCredit: 10.5,
+      failingCredits: 4,
+      failingCourseCount: 1,
+    },
+  };
+  const crossYearGrades = await tj1.parseGrades(crossYearFixture);
+  const crossYearTerms = Array.from(new Set(crossYearGrades.map((g) => g.term))).sort();
+  assert(
+    crossYearTerms.join(',') === '2024-2025-1,2024-2025-2,2025-2026-1,2025-2026-2',
+    `跨学年同学期分 4 组且含学年，实际: ${crossYearTerms.join(',')}`
+  );
+  assert(
+    formatTermLabel(crossYearGrades[0].term) === '2024-2025学年 第一学期',
+    `分组标题为学年+学期，实际: ${formatTermLabel(crossYearGrades[0].term)}`
+  );
+  const crossYearSummary = tj1.parseGradesSummary(crossYearFixture);
+  assert(
+    crossYearSummary.termSummaries.map((s) => s.term).join(',') ===
+      '2024-2025-1,2024-2025-2,2025-2026-1,2025-2026-2',
+    '汇总学期键与成绩行学期键一致（学期 GPA 能对上组）'
+  );
+  // 季节/月份学期表述归一化
+  assert(tj1.normalizeTerm('2024-2025学年秋季学期') === '2024-2025-1', '秋季学期归一化为第 1 学期');
+  assert(tj1.normalizeTerm('2024-2025学年春季学期') === '2024-2025-2', '春季学期归一化为第 2 学期');
+  assert(tj1.normalizeTerm('2024-2025年9月学期') === '2024-2025-1', '9 月学期归一化为第 1 学期');
+  assert(tj1.normalizeTerm('2024-2025年2月学期') === '2024-2025-2', '2 月学期归一化为第 2 学期');
+  // 筛选计数：全部 5 / 优秀 2（95、优）/ 通过 4 / 不及格 1 / 必修 3 / 选修 2 / 百分制 3 / 等级制 2
+  const filterCounts = countGradeFilters(crossYearGrades);
+  assert(
+    filterCounts.all === 5 && filterCounts.excellent === 2 && filterCounts.passed === 4 &&
+      filterCounts.failed === 1 && filterCounts.required === 3 && filterCounts.elective === 2 &&
+      filterCounts.percent === 3 && filterCounts.level === 2,
+    `筛选计数正确，实际: ${JSON.stringify(filterCounts)}`
+  );
+  assert(filterGrades(crossYearGrades, 'elective').length === 2, '选修筛选只留选修课');
+  assert(
+    filterGrades(crossYearGrades.filter((g) => g.term === '2024-2025-1'), 'level').length === 1,
+    '学期范围与筛选联动计数正确'
+  );
+  assert(sortGrades(crossYearGrades, 'point-asc')[0].point === 0, '绩点从低到高排序正确');
+  assert(sortGrades(crossYearGrades, 'credits-asc')[0].credits === 1, '学分从低到高排序正确');
 
   // Test 16: 考试与教室报表 HTML 解析
   console.log('\n--- 测试 16: 考试与教室报表 HTML 解析 ---');

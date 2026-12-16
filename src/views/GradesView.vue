@@ -128,8 +128,11 @@
               >
                 <ion-select-option value="serial">默认序号</ion-select-option>
                 <ion-select-option value="point-desc">绩点从高到低</ion-select-option>
+                <ion-select-option value="point-asc">绩点从低到高</ion-select-option>
                 <ion-select-option value="score-desc">成绩从高到低</ion-select-option>
+                <ion-select-option value="score-asc">成绩从低到高</ion-select-option>
                 <ion-select-option value="credits-desc">学分从高到低</ion-select-option>
+                <ion-select-option value="credits-asc">学分从低到高</ion-select-option>
                 <ion-select-option value="updated-desc">更新时间最新</ion-select-option>
               </ion-select>
             </div>
@@ -137,25 +140,13 @@
 
           <div class="filter-chips-row">
             <ion-chip
-              :color="statusFilter === 'all' ? 'primary' : 'medium'"
-              :outline="statusFilter !== 'all'"
-              @click="statusFilter = 'all'"
+              v-for="chip in filterChips"
+              :key="chip.key"
+              :color="statusFilter === chip.key ? chip.color : 'medium'"
+              :outline="statusFilter !== chip.key"
+              @click="statusFilter = chip.key"
             >
-              全部 ({{ termFilteredCount }})
-            </ion-chip>
-            <ion-chip
-              :color="statusFilter === 'excellent' ? 'success' : 'medium'"
-              :outline="statusFilter !== 'excellent'"
-              @click="statusFilter = 'excellent'"
-            >
-              优秀 ({{ excellentCount }})
-            </ion-chip>
-            <ion-chip
-              :color="statusFilter === 'failed' ? 'danger' : 'medium'"
-              :outline="statusFilter !== 'failed'"
-              @click="statusFilter = 'failed'"
-            >
-              不及格 ({{ failedScopeCount }})
+              {{ chip.label }} ({{ filterCounts[chip.key] }})
             </ion-chip>
           </div>
         </div>
@@ -166,7 +157,7 @@
           state="empty"
           :icon="statsChartOutline"
           title="当前筛选条件下暂无成绩"
-          message="请尝试切换“全部 / 优秀 / 不及格”筛选条件或选择其他学期。"
+          message="请尝试切换筛选条件或选择其他学期。"
           action-label="重置筛选"
           @action="resetViewFilters"
         />
@@ -267,7 +258,10 @@ import {
   formatGradeMeta,
   isExcellentScore,
   sortGrades,
+  filterGrades,
+  countGradeFilters,
   type GradeSortKey,
+  type GradeStatusFilter,
 } from '@/utils/gradeDisplay';
 import { formatTermShortLabel } from '@/utils/termOptions';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
@@ -277,10 +271,26 @@ import GpaCalculator from '@/components/grades/GpaCalculator.vue';
 const gradesStore = useGradesStore();
 
 const sortBy = ref<GradeSortKey>('serial');
-const statusFilter = ref<'all' | 'excellent' | 'failed'>('all');
+const statusFilter = ref<GradeStatusFilter>('all');
+
+const filterChips: { key: GradeStatusFilter; label: string; color: string }[] = [
+  { key: 'all', label: '全部', color: 'primary' },
+  { key: 'excellent', label: '优秀', color: 'success' },
+  { key: 'passed', label: '通过', color: 'success' },
+  { key: 'failed', label: '不及格', color: 'danger' },
+  { key: 'required', label: '必修', color: 'primary' },
+  { key: 'elective', label: '选修', color: 'primary' },
+  { key: 'percent', label: '百分制', color: 'primary' },
+  { key: 'level', label: '等级制', color: 'primary' },
+];
 
 onMounted(async () => {
   await gradesStore.loadCachedGrades();
+  // 旧缓存的学期只有序数（1/2，学年已丢失无法本地修复）时自动重新同步一次。
+  const cached = gradesStore.grades;
+  if (cached.length > 0 && cached.every((g) => /^[123]$/.test(g.term || ''))) {
+    await gradesStore.refreshFromParser();
+  }
 });
 
 const isAllTerms = computed(() => gradesStore.selectedTerm === 'all');
@@ -298,13 +308,7 @@ const failedCountVal = computed(() => {
   return gradesStore.filteredGrades.filter((g) => g.isPassed === false).length;
 });
 
-const termFilteredCount = computed(() => gradesStore.filteredGrades.length);
-const excellentCount = computed(
-  () => gradesStore.filteredGrades.filter((g) => g.isPassed !== false && isExcellentScore(g.score)).length
-);
-const failedScopeCount = computed(
-  () => gradesStore.filteredGrades.filter((g) => g.isPassed === false).length
-);
+const filterCounts = computed(() => countGradeFilters(gradesStore.filteredGrades));
 
 interface GradeGroupSection {
   term: string;
@@ -316,15 +320,7 @@ interface GradeGroupSection {
 }
 
 const groupedSections = computed<GradeGroupSection[]>(() => {
-  const base = gradesStore.filteredGrades.filter((g) => {
-    if (statusFilter.value === 'excellent') {
-      return g.isPassed !== false && isExcellentScore(g.score);
-    }
-    if (statusFilter.value === 'failed') {
-      return g.isPassed === false;
-    }
-    return true;
-  });
+  const base = filterGrades(gradesStore.filteredGrades, statusFilter.value);
 
   const byTerm = new Map<string, Grade[]>();
   for (const g of base) {
