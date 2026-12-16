@@ -51,6 +51,24 @@
     font-weight: 600;
   }
   .actions a.primary { background: var(--accent); color: var(--bg); }
+  .download-actions { margin: 16px 0 4px; }
+  .download-actions a {
+    display: inline-block;
+    margin: 0 8px 8px 0;
+    padding: 10px 22px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .download-actions a.primary { background: var(--accent); color: var(--bg); }
+  .download-actions a.disabled {
+    border-color: var(--border);
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .download-meta { color: var(--muted); font-size: 0.92rem; margin: 0 0 8px; }
   h2 {
     font-size: 1.2rem;
     margin: 36px 0 12px;
@@ -97,7 +115,7 @@
     <h1>TJLoader</h1>
     <p class="tagline">同济大学校园服务聚合应用：课表、考试、成绩、空教室、图书馆预约与校园服务入口收进一个 App。无后端，数据只在设备与 <code>*.tongji.edu.cn</code> 之间流动。</p>
     <div class="actions">
-      <a class="primary" href="https://github.com/UesugiKou/TJLoader/releases">下载</a>
+      <a class="primary" href="#download">下载</a>
       <a href="https://github.com/UesugiKou/TJLoader">GitHub 仓库</a>
     </div>
   </header>
@@ -112,16 +130,106 @@
     <li>每周自动同步、上课提醒、应用内更新检查</li>
   </ul>
 
-  <h2>下载</h2>
-  <p>去 <a href="https://github.com/UesugiKou/TJLoader/releases">GitHub Releases</a> 下载，Nightly 预发布为滚动最新构建。请只从本仓库 Releases 获取安装包。</p>
+  <h2 id="download">下载</h2>
+  <div class="download-actions">
+    <a id="btn-nightly" class="primary" href="/downloads/nightly/">下载 Nightly</a>
+    <a id="btn-stable" class="disabled" href="/downloads/stable/" aria-disabled="true">下载 Stable（暂无正式版）</a>
+  </div>
+  <p class="download-meta" id="nightly-meta">Nightly 为滚动最新构建。</p>
+  <p class="download-meta" id="stable-meta">Stable 正式版发布后在此提供下载。</p>
   <table>
-    <tr><th>平台</th><th>产物</th><th>说明</th></tr>
-    <tr><td>Android</td><td><code>TJLoader-release.apk</code></td><td>正式签名，直接安装，可覆盖升级；<code>TJLoader-debug.apk</code> 为调试版</td></tr>
-    <tr><td>iOS</td><td><code>tjloader-unsigned.ipa</code></td><td>未签名，需 SideStore / AltStore 等重签安装</td></tr>
-    <tr><td>Linux</td><td>AppImage / rpm</td><td>未签名</td></tr>
-    <tr><td>Windows</td><td>NSIS 安装包</td><td>未签名，SmartScreen 会提示</td></tr>
-    <tr><td>macOS</td><td>dmg（arm64 / x64）</td><td>未签名未公证，需右键打开</td></tr>
+    <tr><th>平台</th><th>Nightly 产物</th><th>说明</th></tr>
+    <tr><td>Android</td><td><a href="/downloads/nightly/TJLoader-release.apk"><code>TJLoader-release.apk</code></a><br><a href="/downloads/nightly/TJLoader-debug.apk"><code>TJLoader-debug.apk</code></a></td><td>正式签名，直接安装，可覆盖升级；debug 为调试版</td></tr>
+    <tr><td>iOS</td><td><a href="/downloads/nightly/tjloader-unsigned.ipa"><code>tjloader-unsigned.ipa</code></a><br><a href="/downloads/nightly/tjloader-unsigned-debug.ipa"><code>tjloader-unsigned-debug.ipa</code></a></td><td>未签名，需 SideStore / AltStore 等重签安装</td></tr>
+    <tr><td>Windows</td><td><a href="/downloads/nightly/TJLoader-windows-x64-setup.exe"><code>TJLoader-windows-x64-setup.exe</code></a></td><td>未签名，SmartScreen 会提示</td></tr>
+    <tr><td>macOS</td><td><a href="/downloads/nightly/TJLoader-macos-arm64.dmg"><code>TJLoader-macos-arm64.dmg</code></a><br><a href="/downloads/nightly/TJLoader-macos-x64.dmg"><code>TJLoader-macos-x64.dmg</code></a></td><td>未签名未公证，需右键打开</td></tr>
+    <tr><td>Linux</td><td><a href="/downloads/nightly/TJLoader-linux-x86_64.AppImage"><code>TJLoader-linux-x86_64.AppImage</code></a><br><a href="/downloads/nightly/TJLoader-linux-x86_64.rpm"><code>TJLoader-linux-x86_64.rpm</code></a></td><td>未签名</td></tr>
+    <tr><td>校验</td><td><a href="/downloads/nightly/SHA256SUMS"><code>SHA256SUMS</code></a></td><td><a href="/downloads/nightly/">全部文件</a> · <a href="https://github.com/UesugiKou/TJLoader/releases">GitHub Releases</a></td></tr>
   </table>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var platform = null; // ios / android / windows / macos / linux
+      if (/iPhone|iPad|iPod/i.test(ua) ||
+          (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
+        platform = 'ios';
+      } else if (/Android/i.test(ua)) {
+        platform = 'android';
+      } else if (/Windows/i.test(ua)) {
+        platform = 'windows';
+      } else if (/Macintosh|Mac OS X/i.test(ua)) {
+        platform = 'macos';
+      } else if (/Linux|X11/i.test(ua)) {
+        platform = 'linux';
+      }
+      var label = { ios: 'iOS', android: 'Android', windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+      var macArch = 'arm64';
+      function fileName(channel, version) {
+        // Stable 产物带版本号（downloads/v<版本>/），Nightly 为固定名。
+        var v = version ? '-' + version : '';
+        switch (platform) {
+          case 'ios': return version ? 'tjloader' + v + '-unsigned.ipa' : 'tjloader-unsigned.ipa';
+          case 'android': return version ? 'TJLoader' + v + '.apk' : 'TJLoader-release.apk';
+          case 'windows': return 'TJLoader' + v + '-windows-x64-setup.exe';
+          case 'macos': return 'TJLoader' + v + '-macos-' + macArch + '.dmg';
+          case 'linux': return 'TJLoader' + v + '-linux-x86_64.AppImage';
+          default: return '';
+        }
+      }
+      var btnNightly = document.getElementById('btn-nightly');
+      var btnStable = document.getElementById('btn-stable');
+      var nightlyMeta = document.getElementById('nightly-meta');
+      var stableMeta = document.getElementById('stable-meta');
+      var manifest = null;
+      function apply() {
+        var suffix = platform ? '（' + label[platform] + '）' : '';
+        btnNightly.textContent = '下载 Nightly' + suffix;
+        btnNightly.href = '/downloads/nightly/' + fileName('nightly', null);
+        var preview = manifest && manifest.preview;
+        if (preview && preview.shortCommit) {
+          var when = preview.builtAt
+            ? ' · ' + new Date(preview.builtAt).toLocaleString('zh-CN', { hour12: false })
+            : '';
+          nightlyMeta.textContent = 'Nightly ' + preview.shortCommit + when + '，滚动最新构建。';
+        }
+        var stable = manifest && manifest.stable;
+        if (stable && stable.version && stable.url) {
+          // stable.url 为自托管 downloads/v<版本>/ 目录，发布后自动启用。
+          var base = stable.url.replace(/\/?$/, '/');
+          btnStable.classList.remove('disabled');
+          btnStable.removeAttribute('aria-disabled');
+          btnStable.textContent = '下载 Stable' + suffix;
+          btnStable.href = base + fileName('stable', stable.version);
+          var published = stable.publishedAt
+            ? ' · ' + new Date(stable.publishedAt).toLocaleDateString('zh-CN')
+            : '';
+          stableMeta.textContent = 'Stable v' + stable.version + published + '。';
+        } else {
+          btnStable.classList.add('disabled');
+          btnStable.setAttribute('aria-disabled', 'true');
+          btnStable.textContent = '下载 Stable（暂无正式版）';
+          btnStable.href = '/downloads/stable/';
+          stableMeta.textContent = 'Stable 正式版发布后在此提供下载。';
+        }
+      }
+      apply();
+      if (platform === 'macos' && navigator.userAgentData &&
+          navigator.userAgentData.getHighEntropyValues) {
+        navigator.userAgentData.getHighEntropyValues(['architecture'])
+          .then(function (hints) {
+            if (hints && /x86/i.test(hints.architecture || '')) {
+              macArch = 'x64';
+              apply();
+            }
+          })
+          .catch(function () {});
+      }
+      fetch('/version.json', { cache: 'no-store' })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) { manifest = data; apply(); })
+        .catch(function () {});
+    })();
+  </script>
 
   <h2>安全边界</h2>
   <ul>
