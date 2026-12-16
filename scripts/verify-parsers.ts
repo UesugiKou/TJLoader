@@ -235,6 +235,22 @@ async function runTests() {
   assert(tj1Courses[2].campus === '嘉定校区', '嘉定校区映射正确');
   assert(tj1Courses[2].weeks.every((w) => w % 2 === 0) && tj1Courses[2].weeks.length === 8, '双周 2-16(双) 解析精确');
 
+  // roomIdI18n 返回纯数字教室 id 时不得当作地点（真机日历地点显示成电话号码样式数字串）
+  const numericRoomCourses = await tj1.parseSchedule(JSON.stringify({
+    code: 200,
+    data: [{
+      courseCode: '100002.01',
+      courseName: '测试课程',
+      teacherName: '李华',
+      timeTableList: [
+        { dayOfWeek: 2, timeStart: 1, timeEnd: 2, weeksStr: '1-16', roomIdI18n: '50002150002', roomName: '博楼 B111' },
+        { dayOfWeek: 4, timeStart: 3, timeEnd: 4, weeksStr: '1-16', roomIdI18n: 50002150002 },
+      ],
+    }],
+  }));
+  assert(numericRoomCourses[0].location === '博楼 B111', `数字 roomId 跳过取 roomName，实际: ${numericRoomCourses[0].location}`);
+  assert(numericRoomCourses[1].location === '未定地点', `只有数字 roomId 时地点未定，实际: ${numericRoomCourses[1].location}`);
+
   // 研究生课表接口 findSchoolTimetab2 返回 {code, data:{list, timeTables}}，
   // 排课时间槽在 timeTables（每项含 weeks/courseCode/dayOfWeek/timeStart/timeEnd/value），
   // 解析器须优先取 timeTables 而非 list。

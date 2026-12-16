@@ -575,6 +575,22 @@ export class Tongji1SystemParser extends BaseCampusParser {
   }
 
   /**
+   * 从地点候选字段里挑第一个像地点的文本：roomIdI18n 等字段偶发返回纯数字
+   * 教室 id（如 50002150002），当作地点会显示成一串数字、进日历还会被
+   * 解析成电话号码，跳过纯数字长串继续找下一个候选。
+   */
+  private pickLocationText(...candidates: unknown[]): string {
+    for (const candidate of candidates) {
+      const text = this.cleanText(candidate ?? '');
+      if (!text) continue;
+      const digits = text.replace(/\D/g, '');
+      if (digits.length >= 6 && /^\+?[\d\s-]+$/.test(text)) continue;
+      return text;
+    }
+    return '未定地点';
+  }
+
+  /**
    * 规范化开课学期字符串（例如 "2025-2026学年第一学期" / "2024-2025学年第2学期" -> "2025-2026-1"）
    */
   public normalizeTerm(termRaw: unknown): string {
@@ -1194,17 +1210,16 @@ export class Tongji1SystemParser extends BaseCampusParser {
           : parsedWeeks;
         const weeks = parityWeeks.length > 0 ? parityWeeks : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
-        const location = this.cleanText(
-          slot.roomIdI18n ??
-            slot.roomLable ?? // [UNVERIFIED] 同济旧前端接口常见拼写 "roomLable"
-            slot.roomLabel ??
-            slot.roomName ??
-            slot.classroomName ??
-            slot.classroom ??
-            slot.location ??
-            slot.jsmc ??
-            item.location ??
-            '未定地点'
+        const location = this.pickLocationText(
+          slot.roomIdI18n,
+          slot.roomLable, // [UNVERIFIED] 同济旧前端接口常见拼写 "roomLable"
+          slot.roomLabel,
+          slot.roomName,
+          slot.classroomName,
+          slot.classroom,
+          slot.location,
+          slot.jsmc,
+          item.location
         );
 
         const campus = this.normalizeCampus(

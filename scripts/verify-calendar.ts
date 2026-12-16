@@ -305,6 +305,24 @@ async function testCalendarAndServices() {
   ) {
     throw new Error('不存在同名日历时应返回 null（调用方创建新日历）');
   }
+  // 地点清洗：纯数字长串（教室 id 混入 location）不得写进事件，iOS 会解析成电话号码
+  const { sanitizeEventLocation } = await import('../src/services/calendarSync');
+  if (sanitizeEventLocation('50002150002') !== undefined) {
+    throw new Error('纯数字地点应被丢弃');
+  }
+  if (sanitizeEventLocation('博楼 B111') !== '博楼 B111') {
+    throw new Error('正常地点应保留');
+  }
+  if (sanitizeEventLocation('未定地点') !== undefined || sanitizeEventLocation('') !== undefined) {
+    throw new Error('未定地点/空地点不应写入事件');
+  }
+  const numericLocOpts = CalendarSyncService.buildCourseCreateEventOptions(
+    { ...courseOcc, course: { ...courseOcc.course, location: '50002150002' } },
+    'cal-1'
+  );
+  if (numericLocOpts.location !== undefined) {
+    throw new Error('数字地点课程事件不应带 location');
+  }
   console.log(`✅ Passed: 课程 15 分钟 / 考试 60 分钟提醒、专用日历标题与查找逻辑正确\n`);
 
   console.log(`[8/8] 验证课前提醒构造（未来 14 天窗口、提前分钟数、数量上限、id 稳定）:`);

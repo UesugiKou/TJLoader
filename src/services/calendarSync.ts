@@ -33,6 +33,19 @@ const EXAM_CALENDAR_TITLE_KEY = 'calendar_sync_exam_calendar_title';
  */
 const EXCLUDED_COURSE_KEYS_KEY = 'calendar_sync_excluded_course_keys';
 
+/**
+ * 清洗事件地点（纯函数，可单测）：纯数字长串是教室/课程代码混入 location
+ * （如 roomIdI18n 返回数字 id），写进日历会被 iOS 解析成电话号码，直接丢弃；
+ * 「未定地点」同样不写。
+ */
+export function sanitizeEventLocation(location?: string | null): string | undefined {
+  const text = (location || '').trim();
+  if (!text || text === '未定地点') return undefined;
+  const digits = text.replace(/\D/g, '');
+  if (digits.length >= 6 && /^\+?[\d\s-]+$/.test(text)) return undefined;
+  return text;
+}
+
 /** 归一化自定义日历名：去空白，空值回退默认名（纯函数，可单测） */
 export function normalizeCalendarTitle(
   title: string | null | undefined,
@@ -207,18 +220,26 @@ export class CalendarSyncService {
   }
 
   /**
-   * 查找或创建专用日历，返回其 id；失败返回 null（调用方回退到默认日历）。
-   * 注意：列出/创建日历需要完整日历权限（读+写），iOS 上会从“仅写入”升级申请；
-   * 用户拒绝则返回 null，不阻塞同步。
+   * 查找或创建专用日历，返回其 id；失败时带 error 原因。
+   * 注意：列出/创建日历需要完整日历权限（读+写）。iOS 上若此前只授予了
+   * 「仅写入」或拒绝过完整权限，requestFullCalendarAccess 会直接返回 denied
+   * 不再弹窗——旧逻辑把失败静默吞掉回退默认日历，用户开着「写入专用日历」
+   * 事件却落在默认「日历」里且无任何提示。现由调用方把 error 明确抛出。
    */
   private static async getOrCreateDedicatedCalendar(
     title: string,
     color: string,
     alsoCleanupTitles: string[] = []
-  ): Promise<{ writeId: string | null; cleanupIds: string[] }> {
+  ): Promise<{ writeId: string | null; cleanupIds: string[]; error?: string }> {
     try {
       const { result } = await CapacitorCalendar.requestFullCalendarAccess();
-      if (result !== 'granted') return { writeId: null, cleanupIds: [] };
+      if (result !== 'granted') {
+        return {
+          writeId: null,
+          cleanupIds: [],
+          error: `未获得完整日历权限，无法写入专用日历「${title}」。请在系统设置中允许 TJLoader 访问日历（完整访问）后重试，或关闭「写入专用日历」同步到默认日历`,
+        };
+      }
       const { result: calendars } = await CapacitorCalendar.listCalendars();
       // 清理范围同时认新名与旧名（改名前写入旧日历的事件也要清掉；
       // 备注标记不变本已覆盖，这里再按日历归属兜底）。旧日历本身不删除。
@@ -229,13 +250,43 @@ export class CalendarSyncService {
             .filter((id): id is string => !!id)
         )
       );
-      const existing = this.findCalendarByTitle(calendars, title);
-      if (existing) return { writeId: existing, cleanupIds };
+      const existingCal = calendars.find((c) => c.title === title);
+      if (existingCal) {
+        if ((existingCal as any).allowsContentModifications === false) {
+          return {
+            writeId: null,
+            cleanupIds,
+            error: `专用日历「${title}」不允许修改（可能是订阅/只读日历），请改一个日历名称后重试`,
+          };
+        }
+        return { writeId: existingCal.id, cleanupIds };
+      }
       const { result: id } = await CapacitorCalendar.createCalendar({ title, color });
-      if (id) cleanupIds.push(id);
-      return { writeId: id || null, cleanupIds };
-    } catch {
-      return { writeId: null, cleanupIds: [] };
+      if (!id) {
+        return {
+          writeId: null,
+          cleanupIds,
+          error: `创建专用日历「${title}」失败，请重试或关闭「写入专用日历」同步到默认日历`,
+        };
+      }
+      // 创建后回读确认：插件在 calendarId 查不到时会静默写默认日历，
+      // 先确认新日历确实存在于列表中再拿它写入。
+      const { result: after } = await CapacitorCalendar.listCalendars();
+      if (!after.some((c) => c.id === id)) {
+        return {
+          writeId: null,
+          cleanupIds,
+          error: `创建专用日历「${title}」后未能确认其存在，已中止同步以免写入默认日历，请重试`,
+        };
+      }
+      cleanupIds.push(id);
+      return { writeId: id, cleanupIds };
+    } catch (err: any) {
+      return {
+        writeId: null,
+        cleanupIds: [],
+        error: `专用日历「${title}」不可用：${err?.message || err || '未知错误'}。请重试，或关闭「写入专用日历」同步到默认日历`,
+      };
     }
   }
 
@@ -393,7 +444,7 @@ export class CalendarSyncService {
     return {
       title: occ.course.name,
       ...(calendarId ? { calendarId } : {}),
-      location: occ.course.location || undefined,
+      location: sanitizeEventLocation(occ.course.location),
       startDate: occ.start.getTime(),
       endDate: occ.end.getTime(),
       ...(alertMinutesBefore > 0
@@ -422,7 +473,7 @@ export class CalendarSyncService {
     return {
       title: `${exam.courseName}（考试）`,
       ...(calendarId ? { calendarId } : {}),
-      location: exam.location || undefined,
+      location: sanitizeEventLocation(exam.location),
       startDate: window.start.getTime(),
       endDate: window.end.getTime(),
       alertOffsetInMinutes: EXAM_ALERT_MINUTES_BEFORE,
@@ -453,7 +504,11 @@ export class CalendarSyncService {
     if (!this.isNativeSyncSupported()) {
       throw new Error('系统日历同步仅在 App 内可用，当前环境请使用 .ics 导出');
     }
-    await this.ensureWritePermission();
+    // 专用日历需要完整权限，必须先于「仅写入」申请：iOS 先授仅写入后，
+    // 完整权限申请可能不再弹窗直接 denied，专用日历就永远建不了。
+    if (!options.useDedicatedCalendar) {
+      await this.ensureWritePermission();
+    }
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
 
@@ -468,6 +523,10 @@ export class CalendarSyncService {
           [DEDICATED_COURSE_CALENDAR_TITLE]
         )
       : { writeId: null, cleanupIds: [] as string[] };
+    if (options.useDedicatedCalendar && !dedicated.writeId) {
+      // 不静默回退默认日历：明确报错且不清理/不写入，用户处理后重同步。
+      throw new Error(dedicated.error || `专用日历「${courseTitle}」不可用`);
+    }
     const calendarId = dedicated.writeId;
 
     // 清理旧课程事件：本地记录 ID + 扫描标记/专用日历（防重装后重复；
@@ -524,7 +583,10 @@ export class CalendarSyncService {
     if (!this.isNativeSyncSupported()) {
       throw new Error('系统日历同步仅在 App 内可用，当前环境请使用 .ics 导出');
     }
-    await this.ensureWritePermission();
+    // 同 syncCourses：专用日历的完整权限先于「仅写入」申请。
+    if (!options.useDedicatedCalendar) {
+      await this.ensureWritePermission();
+    }
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
 
@@ -539,6 +601,9 @@ export class CalendarSyncService {
           [DEDICATED_EXAM_CALENDAR_TITLE]
         )
       : { writeId: null, cleanupIds: [] as string[] };
+    if (options.useDedicatedCalendar && !dedicated.writeId) {
+      throw new Error(dedicated.error || `专用日历「${examTitle}」不可用`);
+    }
     const calendarId = dedicated.writeId;
 
     await this.cleanupStaleEvents(
