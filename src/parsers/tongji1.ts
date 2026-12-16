@@ -1681,43 +1681,101 @@ export class Tongji1SystemParser extends BaseCampusParser {
       ) || undefined;
       const credits = Number(item.credit ?? item.credits ?? item.xf ?? 0);
       const term = this.resolveGradeTerm(item, inheritedTerm);
-      const courseCategory =
-        this.cleanText(item.courseCategory ?? item.courseCategoryName ?? '') || undefined;
-      // 2026-12-09 getMyGrades 行字段：课程类别取 courseTypeI18n / courseLabName
-      //（courseLabName 可能带 "[…]" 编号前缀，见 queryCourseTag 图例，取时去掉前缀）。
-      // 课程性质取第一个非空候选：空字符串不能用 ?? 链（会截断后面的真实值，
-      // 此前 gradeNature 为空时整链落到默认「必修」，选修课全被标成必修）。
-      // 无任何性质字段时留空，不编造必修。
-      const typeCandidates = [
+      // 性质、特殊分类、选修子类型分开保留，互不遮挡（2026-12-16 上海探针实测字段形态）：
+      // - publicCoursesType: 'bx'=必修（47 门），'01'..'04' 等代码=选修子类型（10 门），
+      //   子类型名称在 publicCoursesName（动态取原文，不硬编码代码映射）；
+      // - courseLabel: 特殊分类编号（实测 "1"），对应成绩页右下角图例
+      //   ①精品类（长青）②精品类（核心）③精品类 ④精品类（交叉）⑤精品类（同济烙印）
+      //   ⑥创新创业 ⑦艺术类通识 ⑧精品类（精品）⑨艺术类（美育实践）⑩大学美育
+      //   ⑪艺术类（其它）⑫“四史”类课程；
+      // - courseLabName 可能带 "[…]" 编号前缀，courseType 为类别代码（946/948/950/953，
+      //   无名称字段，不猜映射、不展示代码）。
+      const cleanCandidates = (values: unknown[]): string[] =>
+        values
+          .map((v) => this.cleanText(String(v ?? '')).replace(/^\[[^\]]*\]\s*/, ''))
+          .filter((v) => v.length > 0);
+      const publicTypeCode = this.cleanText(String(item.publicCoursesType ?? ''));
+      const publicTypeName = this.cleanText(String(item.publicCoursesName ?? '')) || undefined;
+      const natureTexts = cleanCandidates([
         item.courseNatureI18n,
         item.courseNatureName,
-        item.courseNature,
         item.requiredOrElective,
         item.coursePropertyName,
-        item.courseProperty,
         item.natureName,
-        item.nature,
         item.studyCategory,
-        item.courseTypeI18n,
-        item.courseLabName,
-        item.courseLabelName,
-        item.courseCategoryName,
-        item.courseCategory,
-        item.gradeNature,
-        item.type,
         item.kcxzName,
         item.kcxzmc,
-        item.kcxz,
-      ];
-      const candidateTexts = typeCandidates
-        .map((v) => this.cleanText(String(v ?? '')).replace(/^\[[^\]]*\]\s*/, ''))
-        .filter((v) => v.length > 0);
-      // 优先取能判定必修/选修的候选：靠前的类别文本（如通识教育）不含性质词时，
-      // 不能遮住后面字段里的真实性质；都判定不了才取第一个非空（展示用）。
+      ]);
+      const categoryTexts = cleanCandidates([
+        item.courseCategory,
+        item.courseCategoryName,
+        item.courseLabName,
+        item.courseLabelName,
+        item.courseTypeI18n,
+      ]);
+      const allTexts = [...natureTexts, ...categoryTexts];
+      // 性质原文：publicCoursesType 代码优先（bx=必修，其余=选修），
+      // 其次含必/选字样的文本；都无则留空，不编造。
       const type =
-        candidateTexts.find((v) => /选修|限选|任选|公选|必修|必选/.test(v)) ??
-        candidateTexts[0] ??
-        '';
+        publicTypeCode === 'bx'
+          ? '必修'
+          : publicTypeCode
+            ? '选修'
+            : (allTexts.find((v) => /选修|限选|任选|公选|必修|必选/.test(v)) ??
+              natureTexts[0] ??
+              '');
+      // 特殊分类：courseLabel 编号按图例映射；无编号时用类别文本（精品课等原文），
+      // 纯性质表述不算类别。
+      const SPECIAL_CATEGORY_LEGEND: Record<string, string> = {
+        '1': '精品类（长青）',
+        '2': '精品类（核心）',
+        '3': '精品类',
+        '4': '精品类（交叉）',
+        '5': '精品类（同济烙印）',
+        '6': '创新创业',
+        '7': '艺术类通识',
+        '8': '精品类（精品）',
+        '9': '艺术类（美育实践）',
+        '10': '大学美育',
+        '11': '艺术类（其它）',
+        '12': '“四史”类课程',
+      };
+      const labelCode = this.cleanText(String(item.courseLabel ?? ''));
+      // 1 系统成绩表该列形态为「方向名（②⑧⑦⑨⑪）」：publicCoursesName 方向名后
+      // 括号内带特殊分类圈号，一门课可带多个。拆方向名与圈号列表分别筛选。
+      const CIRCLED_TO_CODE: Record<string, string> = {
+        '①': '1', '②': '2', '③': '3', '④': '4', '⑤': '5', '⑥': '6',
+        '⑦': '7', '⑧': '8', '⑨': '9', '⑩': '10', '⑪': '11', '⑫': '12',
+      };
+      const specialCategories: string[] = [];
+      const pushSpecial = (name?: string) => {
+        if (name && !specialCategories.includes(name)) specialCategories.push(name);
+      };
+      pushSpecial(SPECIAL_CATEGORY_LEGEND[labelCode]);
+      for (const text of [publicTypeName ?? '', ...categoryTexts]) {
+        for (const ch of text) {
+          if (CIRCLED_TO_CODE[ch]) pushSpecial(SPECIAL_CATEGORY_LEGEND[CIRCLED_TO_CODE[ch]]);
+        }
+      }
+      const courseCategory =
+        specialCategories[0] ??
+        categoryTexts.find(
+          (v) => v !== type && !/^(专业|通识|公共)?(必修|选修|限选|任选|公选)$/.test(v)
+        ) ??
+        undefined;
+      // 选修类型（通识选修四方向）：publicCoursesName 去掉圈号括号后的方向名优先，
+      // 其次比「选修」更具体的性质文本。
+      const directionName = (publicTypeName ?? '')
+        .replace(/[（(][^）)]*[）)]\s*$/, '')
+        .trim();
+      const electiveType =
+        type === '选修'
+          ? (directionName && directionName !== '选修' ? directionName : undefined) ??
+            allTexts.find(
+              (v) => v !== '选修' && /(选修|限选|任选|公选)/.test(v) && !/必修|必选/.test(v)
+            ) ??
+            undefined
+          : undefined;
       // 考核方式仅在原始数据明确给出时才取值；实测成绩表无此列，不得用成绩性质（gradeNature）冒充，也不得默认“正常考试”。
       // 2026-12-09 getMyGrades 行字段：scoreEaxmTypeI18n（注意字段名拼写即如此）。
       const examType = this.cleanText(
@@ -1749,6 +1807,8 @@ export class Tongji1SystemParser extends BaseCampusParser {
         gradeLevel: this.cleanText(String(item.gradeLevel ?? item.scoreLevel ?? '')) || metrics.gradeLevel,
         serial: serialNum,
         courseCategory,
+        electiveType,
+        specialCategories: specialCategories.length > 0 ? specialCategories : undefined,
         updatedTime,
       });
     };

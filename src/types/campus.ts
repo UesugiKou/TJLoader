@@ -163,8 +163,12 @@ export interface Grade {
   details?: Record<string, number | string>;
   /** 表格序号 */
   serial?: number;
-  /** 课程类别（表格中常为空，仅通识/特定课程有值） */
+  /** 课程类别（精品课/通识教育等类别文本，动态筛选选项来源） */
   courseCategory?: string;
+  /** 选修子类型（通识选修/专业选修/限选/任选/公选等原文，动态筛选选项来源） */
+  electiveType?: string;
+  /** 特殊分类列表（一门课可带多个，如精品类（核心）、艺术类通识） */
+  specialCategories?: string[];
   /** 成绩更新时间 */
   updatedTime?: string;
 }

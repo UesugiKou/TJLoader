@@ -940,20 +940,20 @@ async function runTests() {
   assert(bandOf('优', false) === 'failed', '未通过一律不及格');
   assert(bandOf('未知') === null, '未知成绩不归档');
   assert(
-    filterGrades(crossYearGrades, { status: ['good', 'medium'], nature: [] }).length === 2,
+    filterGrades(crossYearGrades, { status: ['good', 'medium'], nature: [], category: [], electiveType: [] }).length === 2,
     '逐档多选（良或中）只留对应档'
   );
   assert(
-    filterGrades(crossYearGrades, { status: [], nature: ['elective'] }).length === 2,
+    filterGrades(crossYearGrades, { status: [], nature: ['elective'], category: [], electiveType: [] }).length === 2,
     '选修筛选只留选修课'
   );
   // 多重筛选：类别内多选（优秀或不及格）、类别间交集（且必修）
   assert(
-    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: [] }).length === 3,
+    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: [], category: [], electiveType: [] }).length === 3,
     '类别内多选任一命中'
   );
   assert(
-    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: ['required'] }).length === 2,
+    filterGrades(crossYearGrades, { status: ['excellent', 'failed'], nature: ['required'], category: [], electiveType: [] }).length === 2,
     '类别间取交集'
   );
   assert(
@@ -998,6 +998,32 @@ async function runTests() {
   });
   assert(shadowedNatureGrades[0].type === '选修', `真实性质不被类别文本遮住，实际: ${shadowedNatureGrades[0].type}`);
   assert(classifyGradeNature(shadowedNatureGrades[0]) === 'elective', '遮住场景下选修判定正确');
+  // 上海探针实测字段形态：publicCoursesType bx=必修、01-04=选修子类型（名称在
+  // publicCoursesName）；courseLabel 编号按特殊分类图例映射
+  const probeShapeGrades = await tj1.parseGrades({
+    code: 200,
+    data: {
+      term: [{
+        termName: '2025-2026学年第一学期',
+        creditInfo: [
+          { courseName: '测试课程壬', courseCode: 'T1009', credit: 2, score: '优', gradePoint: 5, isPass: 1, publicCoursesType: 'bx', publicCoursesName: '必修', courseLabel: '1', courseType: '946' },
+          { courseName: '测试课程癸', courseCode: 'T1010', credit: 2, score: '良', gradePoint: 4, isPass: 1, publicCoursesType: '02', publicCoursesName: '工程能力与创新思维（②⑧）', courseLabel: null, courseType: '953' },
+          { courseName: '测试课程子', courseCode: 'T1011', credit: 1, score: '中', gradePoint: 3, isPass: 1, publicCoursesType: '03', publicCoursesName: '人文经典与审美素养（⑦）', courseLabel: '7' },
+        ],
+      }],
+    },
+  });
+  assert(probeShapeGrades[0].type === '必修' && probeShapeGrades[0].courseCategory === '精品类（长青）', `bx 必修+①精品类（长青），实际: ${probeShapeGrades[0].type}/${probeShapeGrades[0].courseCategory}`);
+  assert(probeShapeGrades[1].type === '选修' && probeShapeGrades[1].electiveType === '工程能力与创新思维', `选修子类型取 publicCoursesName，实际: ${probeShapeGrades[1].type}/${probeShapeGrades[1].electiveType}`);
+  assert(probeShapeGrades[2].courseCategory === '艺术类通识', `⑦艺术类通识，实际: ${probeShapeGrades[2].courseCategory}`);
+  const probeCounts = countGradeFilters(probeShapeGrades);
+  assert(probeCounts.required === 1 && probeCounts.elective === 2, '探针形态必修/选修计数');
+  assert(probeCounts.category['精品类（长青）'] === 1 && probeCounts.category['艺术类通识'] === 1, '特殊分类动态计数');
+  assert(probeCounts.category['精品类（核心）'] === 1 && probeCounts.category['精品类（精品）'] === 1, '方向名括号圈号拆出多个特殊分类');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品类（精品）'], electiveType: [] }).length === 1, '按圈号特殊分类筛选');
+  assert(probeCounts.electiveType['工程能力与创新思维'] === 1 && probeCounts.electiveType['人文经典与审美素养'] === 1, '选修类型动态计数');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品类（长青）'], electiveType: [] }).length === 1, '按特殊分类筛选');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: ['elective'], category: [], electiveType: ['人文经典与审美素养'] }).length === 1, '选修+选修类型交集筛选');
   // 空教室其他校区归组：其他/其它楼与未知校区归其他校区，排序在三校区之后
   assert(effectiveCampus('沪西校区', '其他') === OTHER_CAMPUS, '其他楼归其他校区');
   assert(effectiveCampus('四平路校区', '其它') === OTHER_CAMPUS, '其它楼归其他校区');

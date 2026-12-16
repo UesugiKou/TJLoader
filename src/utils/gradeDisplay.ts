@@ -20,9 +20,18 @@ export type GradeFilterOption = GradeBand | 'required' | 'elective';
 export interface GradeFilterSelection {
   status: GradeBand[];
   nature: Array<'required' | 'elective'>;
+  /** 课程类别原文（精品课等，动态选项） */
+  category: string[];
+  /** 选修子类型原文（通识选修/限选等，动态选项） */
+  electiveType: string[];
 }
 
-export const emptyGradeFilterSelection = (): GradeFilterSelection => ({ status: [], nature: [] });
+export const emptyGradeFilterSelection = (): GradeFilterSelection => ({
+  status: [],
+  nature: [],
+  category: [],
+  electiveType: [],
+});
 
 /**
  * 将归一化后的学期编码转换为可读中文标题
@@ -51,6 +60,10 @@ export function formatGradeMeta(grade: Grade): string {
   };
 
   push(grade.type);
+  if (grade.electiveType && grade.electiveType.trim() !== (grade.type ?? '').trim()) {
+    push(grade.electiveType);
+  }
+  for (const special of grade.specialCategories ?? []) push(special);
 
   const categoryBase = (grade.courseCategory ?? '').replace(/（.*）|\(.*\)$/, '').trim();
   if (
@@ -118,6 +131,33 @@ export function classifyGradeNature(grade: Grade): 'required' | 'elective' | nul
   return null;
 }
 
+/**
+ * 课程类别筛选值列表：特殊分类（一门课可多个）优先，
+ * 无特殊分类时用类别原文（精品课等）。
+ */
+export function gradeCategoryValues(grade: Grade): string[] {
+  const specials = (grade.specialCategories ?? []).map((v) => v.trim()).filter(Boolean);
+  if (specials.length > 0) return [...new Set(specials)];
+  const text = (grade.courseCategory ?? '').trim();
+  return text ? [text] : [];
+}
+
+/**
+ * 选修子类型筛选值：优先解析层保留的 electiveType；
+ * 旧缓存无该字段时从性质/类别原文推导（通识选修、专业限选、任选、公选等）。
+ */
+export function gradeElectiveTypeValue(grade: Grade): string | null {
+  const stored = (grade.electiveType ?? '').trim();
+  if (stored) return stored;
+  for (const raw of [grade.type, grade.courseCategory]) {
+    const text = (raw ?? '').trim();
+    if (text && text !== '选修' && /(选修|限选|任选|公选)/.test(text) && !/必修|必选/.test(text)) {
+      return text;
+    }
+  }
+  return null;
+}
+
 /** 单条成绩是否命中某个筛选选项。 */
 export function matchesGradeFilter(grade: Grade, filter: GradeFilterOption): boolean {
   if (filter === 'required' || filter === 'elective') {
@@ -132,7 +172,15 @@ export function matchesGradeSelection(grade: Grade, selection: GradeFilterSelect
     selection.status.length === 0 || selection.status.some((f) => matchesGradeFilter(grade, f));
   const natureOk =
     selection.nature.length === 0 || selection.nature.some((f) => matchesGradeFilter(grade, f));
-  return statusOk && natureOk;
+  const categoryValues = gradeCategoryValues(grade);
+  const categoryOk =
+    selection.category.length === 0 ||
+    categoryValues.some((v) => selection.category.includes(v));
+  const electiveTypeValue = gradeElectiveTypeValue(grade);
+  const electiveTypeOk =
+    selection.electiveType.length === 0 ||
+    (electiveTypeValue !== null && selection.electiveType.includes(electiveTypeValue));
+  return statusOk && natureOk && categoryOk && electiveTypeOk;
 }
 
 export function filterGrades(grades: Grade[], selection: GradeFilterSelection): Grade[] {
@@ -140,10 +188,15 @@ export function filterGrades(grades: Grade[], selection: GradeFilterSelection): 
 }
 
 /** 各筛选选项在给定范围（已按学期过滤）内的计数，筛选弹层标注用。 */
-export function countGradeFilters(
-  grades: Grade[]
-): Record<GradeFilterOption | 'all', number> {
-  const counts: Record<GradeFilterOption | 'all', number> = {
+export interface GradeFilterCounts extends Record<GradeFilterOption | 'all', number> {
+  /** 课程类别动态选项计数（键为类别原文） */
+  category: Record<string, number>;
+  /** 选修子类型动态选项计数（键为子类型原文） */
+  electiveType: Record<string, number>;
+}
+
+export function countGradeFilters(grades: Grade[]): GradeFilterCounts {
+  const counts: GradeFilterCounts = {
     all: grades.length,
     excellent: 0,
     good: 0,
@@ -152,11 +205,23 @@ export function countGradeFilters(
     failed: 0,
     required: 0,
     elective: 0,
+    category: {},
+    electiveType: {},
   };
+  const fixedKeys: GradeFilterOption[] = [
+    'excellent', 'good', 'medium', 'pass', 'failed', 'required', 'elective',
+  ];
   for (const g of grades) {
-    (Object.keys(counts) as Array<GradeFilterOption | 'all'>).forEach((key) => {
-      if (key !== 'all' && matchesGradeFilter(g, key)) counts[key] += 1;
-    });
+    for (const key of fixedKeys) {
+      if (matchesGradeFilter(g, key)) counts[key] += 1;
+    }
+    for (const categoryValue of gradeCategoryValues(g)) {
+      counts.category[categoryValue] = (counts.category[categoryValue] ?? 0) + 1;
+    }
+    const electiveTypeValue = gradeElectiveTypeValue(g);
+    if (electiveTypeValue) {
+      counts.electiveType[electiveTypeValue] = (counts.electiveType[electiveTypeValue] ?? 0) + 1;
+    }
   }
   return counts;
 }

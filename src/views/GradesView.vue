@@ -257,7 +257,7 @@
                 :outline="!isFilterSelected(category.key, option.key)"
                 @click="toggleFilterOption(category.key, option.key)"
               >
-                {{ option.label }} ({{ filterCounts[option.key] }})
+                {{ option.label }} ({{ option.count }})
               </ion-chip>
             </div>
           </div>
@@ -304,7 +304,6 @@ import {
   countGradeFilters,
   emptyGradeFilterSelection,
   type GradeSortKey,
-  type GradeFilterOption,
   type GradeFilterSelection,
 } from '@/utils/gradeDisplay';
 import { formatTermShortLabel } from '@/utils/termOptions';
@@ -319,48 +318,64 @@ const showFilterModal = ref(false);
 const filterSelection = ref<GradeFilterSelection>(emptyGradeFilterSelection());
 
 type FilterCategoryKey = keyof GradeFilterSelection;
-const FILTER_CATEGORY_DEFS: {
+interface FilterOptionDef {
+  key: string;
+  label: string;
+  count: number;
+}
+interface FilterCategoryDef {
   key: FilterCategoryKey;
   label: string;
-  options: { key: GradeFilterOption; label: string }[];
-}[] = [
-  {
-    key: 'status',
-    label: '成绩',
-    options: [
-      { key: 'excellent', label: '优' },
-      { key: 'good', label: '良' },
-      { key: 'medium', label: '中' },
-      { key: 'pass', label: '及格' },
-      { key: 'failed', label: '不及格' },
-    ],
-  },
-  {
-    key: 'nature',
-    label: '课程性质',
-    options: [
-      { key: 'required', label: '必修' },
-      { key: 'elective', label: '选修' },
-    ],
-  },
-];
+  options: FilterOptionDef[];
+}
 
-// 计数为 0 的选项隐藏（已选中的保留以便取消）；类别内无可选项时整类隐藏
-const filterCategories = computed(() =>
-  FILTER_CATEGORY_DEFS.map((category) => ({
-    ...category,
-    options: category.options.filter(
-      (option) =>
-        filterCounts.value[option.key] > 0 || isFilterSelected(category.key, option.key)
-    ),
-  })).filter((category) => category.options.length > 0)
-);
+// 成绩逐档与课程性质为固定选项；课程类别（精品类等特殊分类）与选修类型
+// 按实际出现的值动态生成（计数降序），只显示出现的。
+const filterCategories = computed<FilterCategoryDef[]>(() => {
+  const counts = filterCounts.value;
+  const dynamicOptions = (map: Record<string, number>): FilterOptionDef[] =>
+    Object.entries(map)
+      .map(([key, count]) => ({ key, label: key, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-Hans-CN'));
+  const defs: FilterCategoryDef[] = [
+    {
+      key: 'status',
+      label: '成绩',
+      options: [
+        { key: 'excellent', label: '优', count: counts.excellent },
+        { key: 'good', label: '良', count: counts.good },
+        { key: 'medium', label: '中', count: counts.medium },
+        { key: 'pass', label: '及格', count: counts.pass },
+        { key: 'failed', label: '不及格', count: counts.failed },
+      ],
+    },
+    {
+      key: 'nature',
+      label: '课程性质',
+      options: [
+        { key: 'required', label: '必修', count: counts.required },
+        { key: 'elective', label: '选修', count: counts.elective },
+      ],
+    },
+    { key: 'category', label: '课程类别', options: dynamicOptions(counts.category) },
+    { key: 'electiveType', label: '选修类型', options: dynamicOptions(counts.electiveType) },
+  ];
+  // 计数为 0 的选项隐藏（已选中的保留以便取消）；类别内无可选项时整类隐藏
+  return defs
+    .map((category) => ({
+      ...category,
+      options: category.options.filter(
+        (option) => option.count > 0 || isFilterSelected(category.key, option.key)
+      ),
+    }))
+    .filter((category) => category.options.length > 0);
+});
 
-const isFilterSelected = (category: FilterCategoryKey, key: GradeFilterOption): boolean =>
-  (filterSelection.value[category] as GradeFilterOption[]).includes(key);
+const isFilterSelected = (category: FilterCategoryKey, key: string): boolean =>
+  (filterSelection.value[category] as string[]).includes(key);
 
-const toggleFilterOption = (category: FilterCategoryKey, key: GradeFilterOption) => {
-  const list = filterSelection.value[category] as GradeFilterOption[];
+const toggleFilterOption = (category: FilterCategoryKey, key: string) => {
+  const list = filterSelection.value[category] as string[];
   filterSelection.value = {
     ...filterSelection.value,
     [category]: list.includes(key) ? list.filter((k) => k !== key) : [...list, key],
@@ -372,7 +387,7 @@ const clearFilters = () => {
 };
 
 const selectedFilterTags = computed(() =>
-  FILTER_CATEGORY_DEFS.flatMap((category) =>
+  filterCategories.value.flatMap((category) =>
     category.options
       .filter((option) => isFilterSelected(category.key, option.key))
       .map((option) => ({ category: category.key, key: option.key, label: option.label }))
