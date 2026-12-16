@@ -13,7 +13,7 @@
         </div>
         <h2>连接同济统一身份认证</h2>
         <p>
-          填写学号/工号与密码并保存后，将自动在端侧完成登录并同步您的真实课表、考试与成绩。
+          填写账号密码后自动同步课表、考试与成绩。
         </p>
       </div>
 
@@ -43,7 +43,6 @@
         <ion-item lines="none">
           <ion-label>
             <h3>填入后自动提交登录</h3>
-            <p>开启后打开登录页会自动提交以减少手动操作</p>
           </ion-label>
           <ion-toggle v-model="autoSubmit" slot="end"></ion-toggle>
         </ion-item>
@@ -68,7 +67,7 @@
           @click="handleSkip"
           class="skip-btn"
         >
-          跳过，不再提示
+          跳过登录
         </ion-button>
       </div>
     </ion-content>

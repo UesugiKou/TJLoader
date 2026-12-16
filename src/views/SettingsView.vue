@@ -35,16 +35,16 @@
               修改登录凭证
             </ion-button>
             <ion-button color="danger" expand="block" fill="outline" @click="handleLogout" class="ion-margin-top">
-              退出并清除本地凭证
+              退出登录
             </ion-button>
           </div>
           <div v-else>
             <p v-if="hasSavedCredentials">
-              已保存登录凭证（账号：<strong>{{ savedUsername }}</strong>），进入应用后将优先在后台自动完成统一身份认证并同步校内数据。
+              已保存登录凭证（账号：<strong>{{ savedUsername }}</strong>），
             </p>
-            <p v-else>尚未保存登录凭证，填写学号/工号与密码后可进入应用并自动同步校内数据。</p>
+            <p v-else>填写账号密码后可同步校内数据。</p>
             <ion-button expand="block" color="primary" @click="openCredentialsModal" class="ion-margin-top">
-              {{ hasSavedCredentials ? '修改登录凭证' : '填写并保存登录凭证' }}
+              {{ hasSavedCredentials ? '修改登录凭证' : '填写登录凭证' }}
             </ion-button>
             <ion-button
               v-if="hasSavedCredentials"
@@ -54,7 +54,7 @@
               @click="handleClearCredentials"
               class="ion-margin-top"
             >
-              清除已保存的登录凭证
+              清除登录凭证
             </ion-button>
           </div>
         </ion-card-content>
@@ -123,7 +123,7 @@
         <ion-card-content>
           <p class="diag-hint">{{ updateStatusText }}</p>
           <p v-if="updateResult?.belowMinVersion" class="diag-hint update-warn">
-            当前版本已低于建议的最低版本，旧版可能出现同步异常，建议尽快更新（不影响继续使用）。
+            当前版本过低，可能同步异常，建议更新。
           </p>
           <p v-if="updateResult?.notes" class="diag-hint update-notes">{{ updateResult.notes }}</p>
           <div class="button-group">
@@ -138,7 +138,7 @@
               @click="openUpdateDownload"
             >
               <ion-icon :icon="downloadOutline" slot="start"></ion-icon>
-              前往下载
+              下载更新
             </ion-button>
           </div>
         </ion-card-content>
@@ -186,7 +186,7 @@
             @click="handleClearCredentials"
             class="ion-margin-top"
           >
-            清除已保存的凭证
+            清除登录凭证
           </ion-button>
         </ion-content>
       </ion-modal>
@@ -265,14 +265,14 @@ const updateResult = ref<UpdateCheckResult | null>(null);
 const updateChannelLabel = APP_CHANNEL === 'preview' ? '预览通道（Nightly）' : '稳定通道（正式版）';
 const updateStatusText = computed(() => {
   const r = updateResult.value;
-  if (!r) return '尚未检查。点击下方按钮从官网获取最新版本信息。';
+  if (!r) return '尚未检查更新';
   if (r.status === 'available') {
     return r.channel === 'preview'
       ? `发现新预览版：${r.latest}，当前构建为 ${r.current}。`
       : `发现新版本：v${r.latest}，当前版本为 v${r.current}。`;
   }
   if (r.status === 'up-to-date') return '当前已是最新版本。';
-  if (r.status === 'no-stable') return '尚未发布稳定版，可继续使用当前版本或关注预览通道。';
+  if (r.status === 'no-stable') return '暂未发布稳定版。';
   return '检查失败（网络或官网清单异常），请稍后重试。';
 });
 const checkForUpdate = async () => {

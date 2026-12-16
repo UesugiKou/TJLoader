@@ -2,7 +2,7 @@
   <ion-card class="gpa-calculator-card">
     <ion-card-header>
       <ion-card-title>GPA 计算器</ion-card-title>
-      <ion-card-subtitle>输入一门课的假定成绩，推算总 GPA 变化（不修改已同步成绩）</ion-card-subtitle>
+      <ion-card-subtitle>试算单科成绩对总 GPA 的影响（不改真实成绩）</ion-card-subtitle>
     </ion-card-header>
     <ion-card-content>
       <ion-segment :value="mode" @ionChange="onModeChange">
@@ -117,7 +117,6 @@
           <span>{{ projection.projectedCredits }} 学分</span>
         </div>
       </div>
-      <p v-else class="calc-hint">输入学分与假定成绩后显示推算结果。</p>
       <p class="calc-note">
         换算按同济五分制：≥90→5.0、≥80→4.0、≥70→3.0、≥60→2.0、&lt;60→0；等级制 优→5.0、良→4.0、中→3.0、及格→2.0、不及格→0。
       </p>

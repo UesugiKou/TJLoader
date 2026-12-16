@@ -76,7 +76,6 @@
               第 {{ w }} 周
             </ion-select-option>
           </ion-select>
-          <span class="filter-hint">换周自动重拉</span>
         </div>
 
         <div class="filter-row">
@@ -134,7 +133,7 @@
         </div>
         <div class="filter-row filter-row-hint">
           <span class="filter-label"></span>
-          <span class="filter-hint">节次可多选，只显示所选节次均空闲的教室</span>
+          <span class="filter-hint">多选时仅显示均空闲教室</span>
         </div>
       </div>
 

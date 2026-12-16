@@ -20,16 +20,16 @@
         </ion-card-header>
         <ion-card-content>
           <p class="hero-desc">
-            为确保您看到的课表、成绩与考试均为真实个人数据，未登录状态下不会展示模拟数据。请填写同济大学学号/工号与密码后开始同步。
+            填写同济学号/工号与密码后开始同步。
           </p>
           <div class="hero-actions">
             <ion-button expand="block" color="primary" @click="goToSettings">
               <ion-icon slot="start" :icon="settingsOutline"></ion-icon>
-              去设置页填写凭证
+              在设置页填写凭证
             </ion-button>
             <ion-button expand="block" fill="outline" color="primary" @click="showOnboardingModal = true">
               <ion-icon slot="start" :icon="keyOutline"></ion-icon>
-              立即填写并登录
+              填写登录凭证
             </ion-button>
           </div>
         </ion-card-content>

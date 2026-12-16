@@ -68,7 +68,6 @@
         <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 30 天标已过期） -->
         <div class="cache-bar">
           <cache-age-label :updated-at="scheduleStore.lastUpdatedAt" />
-          <span class="cache-hint">离线可查看已缓存课表</span>
         </div>
 
         <!-- 功能 2：下一节课 + 倒计时 -->
@@ -80,7 +79,7 @@
             <ion-icon :icon="alertCircleOutline" color="danger"></ion-icon>
             <span>{{ scheduleStore.error }}</span>
           </div>
-          <ion-button size="small" fill="clear" color="danger" @click="handleRefreshSchedule">重试</ion-button>
+          <ion-button size="small" fill="clear" color="danger" @click="handleRefreshSchedule">重试同步</ion-button>
         </div>
 
         <!-- 统一状态分支：1. 加载骨架屏 -> 2. 解析错误 -> 3. 空状态 -> 4. 课表内容 -->
@@ -105,7 +104,7 @@
           state="empty"
           :icon="calendarOutline"
           title="暂无课表数据"
-          message="尚未同步到该学期的真实课表。请点击下方按钮同步，或前往“校园服务”完成统一身份认证。"
+          message="当前学期暂无已同步课表，点击下方按钮同步。"
           action-label="同步课表"
           @action="handleRefreshSchedule"
         />
@@ -119,7 +118,7 @@
 
             <div class="week-display" @click="showWeekPicker = true">
               <span class="week-title">第 {{ scheduleStore.currentWeek }} 周</span>
-              <span class="week-sub">本周 {{ scheduleStore.coursesForCurrentWeek.length }} 门课程 · 点击换周</span>
+              <span class="week-sub">本周 {{ scheduleStore.coursesForCurrentWeek.length }} 门课程</span>
             </div>
 
             <ion-button size="small" fill="clear" @click="changeWeek(1)" :disabled="scheduleStore.currentWeek >= scheduleStore.totalWeeks">
@@ -130,7 +129,7 @@
           <!-- 当前周无课提示（全学期有课，仅本周空闲） -->
           <div v-if="scheduleStore.coursesForCurrentWeek.length === 0" class="empty-week-banner">
             <ion-icon :icon="calendarOutline" color="medium"></ion-icon>
-            <span>第 {{ scheduleStore.currentWeek }} 周暂无课程安排，可点击左右箭头或上方周次切换其他周次。</span>
+            <span>第 {{ scheduleStore.currentWeek }} 周暂无课程</span>
           </div>
 
           <!-- 模式 A：7x11 经典周课表网格视图（经 1.tongji.edu.cn 实测从 7x12 修正为 7x11） -->
@@ -200,7 +199,7 @@
             </div>
           </div>
 
-          <!-- 模式 B：卡片列表视图（单日显示，左右滑动切换周几） -->
+          <!-- 模式 B：卡片列表视图（单日显示，） -->
           <div
             v-else
             class="course-list-wrap"
@@ -261,7 +260,6 @@
               </ion-card-content>
             </ion-card>
             </ion-list>
-            <div class="swipe-hint">左右滑动切换周几</div>
           </div>
         </template>
       </div>
@@ -271,7 +269,6 @@
         <!-- 功能 3：缓存优先标注 -->
         <div class="cache-bar">
           <cache-age-label :updated-at="campusStore.examsLastUpdatedAt" />
-          <span class="cache-hint">离线可查看已缓存考试</span>
         </div>
 
         <div v-if="campusStore.examsError && visibleExams.length > 0" class="inline-error-banner" role="alert">
@@ -279,7 +276,7 @@
             <ion-icon :icon="alertCircleOutline" color="danger"></ion-icon>
             <span>{{ campusStore.examsError }}</span>
           </div>
-          <ion-button size="small" fill="clear" color="danger" @click="handleRefreshExams">重试</ion-button>
+          <ion-button size="small" fill="clear" color="danger" @click="handleRefreshExams">重试同步</ion-button>
         </div>
 
         <view-state-panel
@@ -294,7 +291,7 @@
           state="error"
           title="考试日程解析失败"
           :message="campusStore.examsError"
-          action-label="重新加载"
+          action-label="重新同步考试"
           @action="handleRefreshExams"
         />
 
@@ -303,7 +300,7 @@
           state="empty"
           :icon="schoolOutline"
           title="暂无考试日程数据"
-          message="当前学期尚未查询到已开放的排考安排，请点击下方按钮或下拉刷新获取。"
+          message="当前学期暂无已开放的排考安排，可点击下方按钮刷新。"
           action-label="刷新考试日程"
           @action="handleRefreshExams"
         />
@@ -314,7 +311,6 @@
               共 <strong>{{ timedExamCount }}</strong> 场考试
               <template v-if="assessmentCount > 0"> · <strong>{{ assessmentCount }}</strong> 项考核</template>
             </span>
-            <span class="sub">端侧解析 · 考场安排与非考试考核项</span>
           </div>
 
           <ion-list lines="none" class="exam-list" :class="{ 'exam-list-compact': viewMode === 'list' }">
@@ -443,7 +439,7 @@
             </ion-item>
           </ion-list>
           <p v-if="termOptions.length <= 1" class="term-picker-hint">
-            暂只有当前学期；同步课表后将自动获取历史学期列表。
+            同步课表后获取历史学期。
           </p>
         </ion-content>
       </ion-modal>
@@ -521,7 +517,7 @@
                   <h3>回放匹配失败</h3>
                   <p>{{ replayError }}</p>
                   <ion-button fill="outline" size="small" @click="loadReplay(selectedCourse)">
-                    重试
+                    重新匹配回放
                   </ion-button>
                   <ion-button fill="clear" size="small" @click="openLookHome">
                     打开 Look 首页
@@ -553,7 +549,7 @@
                     打开 Look 首页
                   </ion-button>
                 </template>
-                <p>将在外部浏览器打开，Look 可能要求再登录一次统一身份认证。</p>
+                <p>外部浏览器打开，可能需要重新登录。</p>
               </ion-label>
             </ion-item>
           </ion-list>
@@ -588,7 +584,7 @@
           <ion-item-divider class="ion-margin-top">
             <ion-label>导入课程选择（{{ selectedImportGroupCount }}/{{ importGroups.length }} 门）</ion-label>
             <ion-button slot="end" fill="clear" size="small" @click="handleSelectAllImportCourses">
-              全选
+              全选课程
             </ion-button>
           </ion-item-divider>
           <ion-list lines="inset" class="import-course-list">
@@ -732,7 +728,7 @@
                 :disabled="syncing || !syncRecord"
                 @click="handleClearSync"
               >
-                清除已同步的日程
+                清除已同步日程
               </ion-button>
             </div>
           </div>
@@ -1017,7 +1013,7 @@ const handleClassReminderToggle = async (enabled: boolean) => {
       await rewriteSyncedCourseAlerts(0);
       toastMessage.value =
         scheduled > 0
-          ? `课前提醒已开启，未来 14 天内 ${scheduled} 节课将在开始前 15 分钟提醒`
+          ? `已开启课前提醒（未来 14 天 ${scheduled} 节）`
           : '课前提醒已开启，未来 14 天内没有课程';
       showToast.value = true;
     } catch (err: any) {
@@ -1053,7 +1049,7 @@ const handleDndReminderToggle = async (enabled: boolean) => {
       await DndReminderService.setEnabled(true);
       toastMessage.value =
         scheduled > 0
-          ? `勿扰提醒已开启，未来 14 天内 ${scheduled} 节课开始时将提醒你开启勿扰`
+          ? `已开启勿扰提醒（未来 14 天 ${scheduled} 节）`
           : '勿扰提醒已开启，未来 14 天内没有课程';
       showToast.value = true;
     } catch (err: any) {

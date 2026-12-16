@@ -88,7 +88,7 @@
 
         <ion-list-header>
           <ion-label>关键网址</ion-label>
-          <ion-note class="section-note">点击在外部浏览器中打开</ion-note>
+          <ion-note class="section-note">外部浏览器打开</ion-note>
         </ion-list-header>
 
         <ion-list :inset="true">
@@ -123,7 +123,7 @@
             <span>已应用筛选</span>
           </div>
           <ion-button size="small" fill="clear" @click="resetFilters">
-            重置
+            重置筛选
           </ion-button>
         </div>
 
@@ -183,7 +183,7 @@
           <h4>未找到匹配的校内服务</h4>
           <p>可尝试更换关键词或切换“全部 / 1-system / 一网通办”分类范围。</p>
           <ion-button size="small" fill="outline" @click="resetFilters">
-            清空筛选条件
+            重置筛选
           </ion-button>
         </div>
       </template>

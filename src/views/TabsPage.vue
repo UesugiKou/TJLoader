@@ -106,7 +106,7 @@ const openClassrooms = () => {
 // 没有应用内手动登录通道，外部浏览器登录也无法把会话带回应用；
 // 如实提示并保留已同步数据，稍后重试同步通常可恢复（验证码多为临时风控）。
 const reportManualAuthNeeded = (message: string) => {
-  const guidance = '应用内手动登录已下线，请稍后重试同步；也可在“校园服务”中用外部浏览器打开统一身份认证确认账号状态。';
+  const guidance = '请稍后重试同步，或在外部浏览器确认账号状态。';
   authStore.setAutoSyncState('error', message);
   syncToastMessage.value = `${message} ${guidance}`;
   syncToastColor.value = 'warning';

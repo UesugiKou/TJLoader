@@ -20,7 +20,6 @@
       <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 30 天标已过期） -->
       <div class="cache-bar">
         <cache-age-label :updated-at="gradesStore.lastUpdatedAt" />
-        <span class="cache-hint">离线可查看已缓存成绩</span>
       </div>
 
       <!-- 若已有缓存成绩但刷新解析失败，顶部展示非破坏性错误提示条 -->
@@ -29,7 +28,7 @@
           <ion-icon :icon="alertCircleOutline" color="danger"></ion-icon>
           <span>{{ gradesStore.error }}</span>
         </div>
-        <ion-button size="small" fill="clear" color="danger" @click="handleManualRefresh">重试</ion-button>
+        <ion-button size="small" fill="clear" color="danger" @click="handleManualRefresh">重试同步</ion-button>
       </div>
 
       <!-- 统一状态分支：1. 加载骨架屏 -> 2. 解析错误 -> 3. 空数据 -> 4. 成绩内容 -->
@@ -54,7 +53,7 @@
         state="empty"
         :icon="statsChartOutline"
         title="暂无成绩记录"
-        message="尚未同步到已发布的课程成绩。请点击下方刷新，或前往“校园服务”完成统一身份认证。"
+        message="暂无已同步成绩，点击下方按钮同步。"
         action-label="同步成绩"
         @action="handleManualRefresh"
       />

@@ -37,9 +37,9 @@
 
       <div v-else-if="error" class="state-box">
         <p class="error-text">{{ error }}</p>
-        <p class="hint">预约系统仅校内环境可用：若开着代理（Loon 等），请给 space.tongji.edu.cn 加直连规则或暂时关闭代理后重试。</p>
-        <ion-button size="small" fill="outline" @click="reload">重试</ion-button>
-        <ion-button size="small" fill="clear" @click="openExternal">在外部浏览器打开预约系统</ion-button>
+        <p class="hint">仅校内网络可用，请关闭代理或直连 space.tongji.edu.cn 后重试。</p>
+        <ion-button size="small" fill="outline" @click="reload">重试连接</ion-button>
+        <ion-button size="small" fill="clear" @click="openExternal">打开网页版预约</ion-button>
       </div>
 
       <!-- 我的预约 -->
@@ -158,9 +158,9 @@
             </div>
             <div class="submit-box">
               <ion-button expand="block" :disabled="submitting || !seatId" @click="submitSeat">
-                {{ submitting ? '提交中…' : seatId ? '提交座位预约' : '请选择空闲座位' }}
+                {{ submitting ? '提交中…' : '提交座位预约' }}
               </ion-button>
-              <p class="hint">预约系统仅校内环境可用，经代理出口会被判外网拦截，请确保 space.tongji.edu.cn 直连。</p>
+              <p class="hint">仅校内网络可用，请勿使用代理。</p>
             </div>
           </template>
         </template>
@@ -270,7 +270,7 @@
             <ion-button expand="block" :disabled="submitting" @click="submit">
               {{ submitting ? '提交中…' : '提交预约' }}
             </ion-button>
-            <p class="hint">预约系统仅校内环境可用，经代理出口会被判外网拦截，请确保 space.tongji.edu.cn 直连。</p>
+            <p class="hint">仅校内网络可用，请勿使用代理。</p>
           </div>
         </template>
       </template>
