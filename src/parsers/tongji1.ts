@@ -1681,7 +1681,8 @@ export class Tongji1SystemParser extends BaseCampusParser {
       ) || undefined;
       const credits = Number(item.credit ?? item.credits ?? item.xf ?? 0);
       const term = this.resolveGradeTerm(item, inheritedTerm);
-      const courseCategory = this.cleanText(item.courseCategory ?? '') || undefined;
+      const courseCategory =
+        this.cleanText(item.courseCategory ?? item.courseCategoryName ?? '') || undefined;
       // 2026-12-09 getMyGrades 行字段：课程类别取 courseTypeI18n / courseLabName
       //（courseLabName 可能带 "[…]" 编号前缀，见 queryCourseTag 图例，取时去掉前缀）。
       // 课程性质取第一个非空候选：空字符串不能用 ?? 链（会截断后面的真实值，
@@ -1689,22 +1690,34 @@ export class Tongji1SystemParser extends BaseCampusParser {
       // 无任何性质字段时留空，不编造必修。
       const typeCandidates = [
         item.courseNatureI18n,
+        item.courseNatureName,
         item.courseNature,
         item.requiredOrElective,
+        item.coursePropertyName,
+        item.courseProperty,
+        item.natureName,
+        item.nature,
+        item.studyCategory,
         item.courseTypeI18n,
         item.courseLabName,
         item.courseLabelName,
         item.courseCategoryName,
+        item.courseCategory,
         item.gradeNature,
         item.type,
         item.kcxzName,
+        item.kcxzmc,
         item.kcxz,
       ];
-      const rawType =
-        typeCandidates
-          .map((v) => this.cleanText(String(v ?? '')).replace(/^\[[^\]]*\]\s*/, ''))
-          .find((v) => v.length > 0) ?? '';
-      const type = rawType;
+      const candidateTexts = typeCandidates
+        .map((v) => this.cleanText(String(v ?? '')).replace(/^\[[^\]]*\]\s*/, ''))
+        .filter((v) => v.length > 0);
+      // 优先取能判定必修/选修的候选：靠前的类别文本（如通识教育）不含性质词时，
+      // 不能遮住后面字段里的真实性质；都判定不了才取第一个非空（展示用）。
+      const type =
+        candidateTexts.find((v) => /选修|限选|任选|公选|必修|必选/.test(v)) ??
+        candidateTexts[0] ??
+        '';
       // 考核方式仅在原始数据明确给出时才取值；实测成绩表无此列，不得用成绩性质（gradeNature）冒充，也不得默认“正常考试”。
       // 2026-12-09 getMyGrades 行字段：scoreEaxmTypeI18n（注意字段名拼写即如此）。
       const examType = this.cleanText(

@@ -13,9 +13,16 @@ import {
   filterGrades,
   countGradeFilters,
   classifyGradeNature,
+  classifyGradeBand,
   emptyGradeFilterSelection,
 } from '../src/utils/gradeDisplay';
 import { isKnownCampusDomain } from '../src/services/campusHost';
+import {
+  effectiveCampus,
+  sortCampuses,
+  sortBuildingsByCampus,
+  OTHER_CAMPUS,
+} from '../src/utils/classroomFilter';
 import {
   generateExamIcs,
   buildExamEventWindow,
@@ -916,12 +923,25 @@ async function runTests() {
   assert(tj1.normalizeTerm('2024-2025学年春季学期') === '2024-2025-2', '春季学期归一化为第 2 学期');
   assert(tj1.normalizeTerm('2024-2025年9月学期') === '2024-2025-1', '9 月学期归一化为第 1 学期');
   assert(tj1.normalizeTerm('2024-2025年2月学期') === '2024-2025-2', '2 月学期归一化为第 2 学期');
-  // 筛选计数：全部 5 / 优秀 2（95、优）/ 通过 4 / 不及格 1 / 必修 3 / 选修 2
+  // 筛选计数逐档：全部 5 / 优 2（95、优）/ 良 2（良、88）/ 中 0 / 及格 0 / 不及格 1 / 必修 3 / 选修 2
   const filterCounts = countGradeFilters(crossYearGrades);
   assert(
-    filterCounts.all === 5 && filterCounts.excellent === 2 && filterCounts.passed === 4 &&
+    filterCounts.all === 5 && filterCounts.excellent === 2 && filterCounts.good === 2 &&
+      filterCounts.medium === 0 && filterCounts.pass === 0 &&
       filterCounts.failed === 1 && filterCounts.required === 3 && filterCounts.elective === 2,
     `筛选计数正确，实际: ${JSON.stringify(filterCounts)}`
+  );
+  // 逐档归档：百分制区间与等级制文本一致，未通过一律不及格，未知不归档
+  const bandOf = (score: number | string, isPassed?: boolean) =>
+    classifyGradeBand({ score, isPassed } as Grade);
+  assert(bandOf(90) === 'excellent' && bandOf(89) === 'good' && bandOf(80) === 'good', '百分制 90/80 档界正确');
+  assert(bandOf(79) === 'medium' && bandOf(70) === 'medium' && bandOf(69) === 'pass' && bandOf(60) === 'pass', '百分制 70/60 档界正确');
+  assert(bandOf(59) === 'failed' && bandOf('中') === 'medium' && bandOf('及格') === 'pass', '不及格/中/及格归档正确');
+  assert(bandOf('优', false) === 'failed', '未通过一律不及格');
+  assert(bandOf('未知') === null, '未知成绩不归档');
+  assert(
+    filterGrades(crossYearGrades, { status: ['good', 'medium'], nature: [] }).length === 2,
+    '逐档多选（良或中）只留对应档'
   );
   assert(
     filterGrades(crossYearGrades, { status: [], nature: ['elective'] }).length === 2,
@@ -964,6 +984,37 @@ async function runTests() {
   });
   assert(emptyNatureGrades[0].type === '通识选修', `空 gradeNature 不截断性质，实际: ${emptyNatureGrades[0].type}`);
   assert(emptyNatureGrades[1].type === '', `无性质字段不默认必修，实际: ${emptyNatureGrades[1].type}`);
+  // 靠前类别文本不含性质词时，后面字段的真实性质不被遮住
+  const shadowedNatureGrades = await tj1.parseGrades({
+    code: 200,
+    data: {
+      term: [{
+        termName: '2025-2026学年第一学期',
+        creditInfo: [
+          { courseName: '测试课程辛', courseCode: 'T1008', credit: 2, score: '中', gradePoint: 3, isPass: 1, courseTypeI18n: '通识教育', courseCategory: '人文经典', requiredOrElective: '选修' },
+        ],
+      }],
+    },
+  });
+  assert(shadowedNatureGrades[0].type === '选修', `真实性质不被类别文本遮住，实际: ${shadowedNatureGrades[0].type}`);
+  assert(classifyGradeNature(shadowedNatureGrades[0]) === 'elective', '遮住场景下选修判定正确');
+  // 空教室其他校区归组：其他/其它楼与未知校区归其他校区，排序在三校区之后
+  assert(effectiveCampus('沪西校区', '其他') === OTHER_CAMPUS, '其他楼归其他校区');
+  assert(effectiveCampus('四平路校区', '其它') === OTHER_CAMPUS, '其它楼归其他校区');
+  assert(effectiveCampus('未知校区', '瑞安楼') === OTHER_CAMPUS, '未知校区归其他校区');
+  assert(effectiveCampus('嘉定校区', '博楼') === '嘉定校区', '正常楼保留原校区');
+  assert(
+    sortCampuses([OTHER_CAMPUS, '沪西校区', '嘉定校区', '四平路校区']).join(',') ===
+      '四平路校区,嘉定校区,沪西校区,其他校区',
+    '校区顺序四平→嘉定→沪西→其他'
+  );
+  const buildingOrder = sortBuildingsByCampus([
+    { building: '其他', campuses: [OTHER_CAMPUS] },
+    { building: '瑞安楼', campuses: ['沪西校区'] },
+    { building: '博楼', campuses: ['嘉定校区'] },
+    { building: '安楼', campuses: ['四平路校区'] },
+  ]).map((e) => e.building);
+  assert(buildingOrder.join(',') === '安楼,博楼,瑞安楼,其他', `教学楼按校区序含其他最后，实际: ${buildingOrder.join(',')}`);
   assert(sortGrades(crossYearGrades, 'point-asc')[0].point === 0, '绩点从低到高排序正确');
   assert(sortGrades(crossYearGrades, 'credits-asc')[0].credits === 1, '学分从低到高排序正确');
 

@@ -328,8 +328,10 @@ const FILTER_CATEGORY_DEFS: {
     key: 'status',
     label: '成绩',
     options: [
-      { key: 'excellent', label: '优秀' },
-      { key: 'passed', label: '通过' },
+      { key: 'excellent', label: '优' },
+      { key: 'good', label: '良' },
+      { key: 'medium', label: '中' },
+      { key: 'pass', label: '及格' },
       { key: 'failed', label: '不及格' },
     ],
   },

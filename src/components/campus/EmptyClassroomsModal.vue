@@ -170,7 +170,7 @@
               <div class="room-heading">
                 <ion-card-title class="room-title">{{ room.building }} {{ room.roomName }}</ion-card-title>
                 <ion-card-subtitle>
-                  {{ room.campus }}
+                  {{ effectiveCampus(room.campus, room.building) }}
                   <template v-if="room.week"> · 第 {{ room.week }} 周</template>
                   <template v-if="room.weekdays && room.weekdays.length > 0"> · 周{{ formatWeekdays(room.weekdays) }}</template>
                   <template v-if="room.capacity"> · 容量 {{ room.capacity }} 人</template>
@@ -236,7 +236,7 @@ import {
 import { useCampusServiceStore } from '@/stores/campusService';
 import { useScheduleStore } from '@/stores/schedule';
 import { currentWeekNumber } from '@/utils/nextClass';
-import { sortBuildingsByCampus } from '@/utils/classroomFilter';
+import { sortBuildingsByCampus, effectiveCampus } from '@/utils/classroomFilter';
 import { NativeService, ImpactStyle } from '@/services/native';
 import type { EmptyClassroom } from '@/types/campus';
 
@@ -268,14 +268,16 @@ const weekOptions = computed(() => {
 /**
  * 教学楼选项：完整楼名（不再被 flex 压缩截断）。
  * “全部校区”下同名楼跨校区时，标签附校区简称以便区分；筛选值仍为楼名，语义不变。
+ * 其他/其它楼归「其他校区」，有效校区单一，不再带跨校区后缀。
  */
 const buildingOptions = computed(() => {
   const campusByBuilding = new Map<string, Set<string>>();
   for (const room of campusStore.classrooms) {
     if (!room.building) continue;
-    if (campusStore.selectedCampus !== 'all' && room.campus !== campusStore.selectedCampus) continue;
+    const campus = effectiveCampus(room.campus, room.building);
+    if (campusStore.selectedCampus !== 'all' && campus !== campusStore.selectedCampus) continue;
     const set = campusByBuilding.get(room.building) ?? new Set<string>();
-    if (room.campus) set.add(room.campus);
+    set.add(campus);
     campusByBuilding.set(room.building, set);
   }
   return sortBuildingsByCampus(

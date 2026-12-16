@@ -10,12 +10,15 @@ export type GradeSortKey =
   | 'credits-asc'
   | 'updated-desc';
 
-/** 成绩页筛选选项：成绩（优秀/通过/不及格）、课程性质（必修/选修）。 */
-export type GradeFilterOption = 'excellent' | 'passed' | 'failed' | 'required' | 'elective';
+/** 成绩档位：优 / 良 / 中 / 及格 / 不及格（百分制按同济五分制区间归档）。 */
+export type GradeBand = 'excellent' | 'good' | 'medium' | 'pass' | 'failed';
+
+/** 成绩页筛选选项：成绩逐档（优/良/中/及格/不及格）、课程性质（必修/选修）。 */
+export type GradeFilterOption = GradeBand | 'required' | 'elective';
 
 /** 多重筛选选择：类别内多选（任一命中），类别间取交集（AND）；空数组 = 该类别不限。 */
 export interface GradeFilterSelection {
-  status: Array<'excellent' | 'passed' | 'failed'>;
+  status: GradeBand[];
   nature: Array<'required' | 'elective'>;
 }
 
@@ -79,6 +82,31 @@ export function isExcellentScore(score: number | string): boolean {
 }
 
 /**
+ * 成绩归档到优/良/中/及格/不及格逐档筛选。
+ * 百分制按同济五分制区间：≥90 优、≥80 良、≥70 中、≥60 及格、<60 不及格（与 GPA 换算一致）；
+ * 等级制文本（含 A–F、合格/通过等表述）按档映射；无法识别返回 null（不计入任何档）。
+ * isPassed === false 一律不及格（与成绩文本矛盾时以未通过为准）。
+ */
+export function classifyGradeBand(grade: Grade): GradeBand | null {
+  if (grade.isPassed === false) return 'failed';
+  const score = grade.score;
+  if (typeof score === 'number' && Number.isFinite(score)) {
+    if (score >= 90) return 'excellent';
+    if (score >= 80) return 'good';
+    if (score >= 70) return 'medium';
+    if (score >= 60) return 'pass';
+    return 'failed';
+  }
+  const text = String(score ?? '').trim();
+  if (/^(优|优秀|A\+?)$/.test(text)) return 'excellent';
+  if (/^(良|良好|B\+?)$/.test(text)) return 'good';
+  if (/^(中|中等|C\+?)$/.test(text)) return 'medium';
+  if (/^(及格|合格|通过|P|D\+?)$/.test(text)) return 'pass';
+  if (/^(不及格|不合格|不通过|NP|F)$/.test(text)) return 'failed';
+  return null;
+}
+
+/**
  * 课程性质分类：必修 / 选修 / 未知。
  * 同济表述多样：专业必修、通识选修、限选、任选、公选等，限选/任选/公选归选修。
  * type 与 courseCategory 一并看（性质可能只出现在类别里）。
@@ -92,17 +120,10 @@ export function classifyGradeNature(grade: Grade): 'required' | 'elective' | nul
 
 /** 单条成绩是否命中某个筛选选项。 */
 export function matchesGradeFilter(grade: Grade, filter: GradeFilterOption): boolean {
-  switch (filter) {
-    case 'excellent':
-      return grade.isPassed !== false && isExcellentScore(grade.score);
-    case 'passed':
-      return grade.isPassed !== false;
-    case 'failed':
-      return grade.isPassed === false;
-    case 'required':
-    case 'elective':
-      return classifyGradeNature(grade) === filter;
+  if (filter === 'required' || filter === 'elective') {
+    return classifyGradeNature(grade) === filter;
   }
+  return classifyGradeBand(grade) === filter;
 }
 
 /** 多重筛选：类别内多选任一命中，类别间交集；类别为空表示不限。 */
@@ -125,7 +146,9 @@ export function countGradeFilters(
   const counts: Record<GradeFilterOption | 'all', number> = {
     all: grades.length,
     excellent: 0,
-    passed: 0,
+    good: 0,
+    medium: 0,
+    pass: 0,
     failed: 0,
     required: 0,
     elective: 0,

@@ -3,7 +3,7 @@ import { StorageService } from '@/services/storage';
 import { CampusSyncService } from '@/services/campusSync';
 import { parserRegistry } from '@/parsers';
 import { normalizeTermName, termKeysMatch } from '@/utils/termOptions';
-import { sortCampuses, sortBuildingsByCampus } from '@/utils/classroomFilter';
+import { sortCampuses, sortBuildingsByCampus, effectiveCampus } from '@/utils/classroomFilter';
 import type { ExamSchedule, EmptyClassroom, ScheduleTermOption } from '@/types/campus';
 
 export interface ExamWithMeta extends ExamSchedule {
@@ -144,7 +144,9 @@ export const useCampusServiceStore = defineStore('campusService', {
      * 当前教室数据中存在的全部校区选项
      */
     availableCampuses: (state): string[] => {
-      const campuses = Array.from(new Set(state.classrooms.map((c) => c.campus).filter(Boolean)));
+      const campuses = Array.from(
+        new Set(state.classrooms.map((c) => effectiveCampus(c.campus, c.building)).filter(Boolean))
+      );
       return ['all', ...sortCampuses(campuses)];
     },
 
@@ -154,13 +156,15 @@ export const useCampusServiceStore = defineStore('campusService', {
     availableBuildings: (state): string[] => {
       const filtered = state.selectedCampus === 'all'
         ? state.classrooms
-        : state.classrooms.filter((c) => c.campus === state.selectedCampus);
+        : state.classrooms.filter(
+            (c) => effectiveCampus(c.campus, c.building) === state.selectedCampus
+          );
 
       const campusByBuilding = new Map<string, Set<string>>();
       for (const room of filtered) {
         if (!room.building) continue;
         const set = campusByBuilding.get(room.building) ?? new Set<string>();
-        if (room.campus) set.add(room.campus);
+        set.add(effectiveCampus(room.campus, room.building));
         campusByBuilding.set(room.building, set);
       }
       const buildings = sortBuildingsByCampus(
@@ -186,7 +190,9 @@ export const useCampusServiceStore = defineStore('campusService', {
      */
     filteredClassrooms: (state): EmptyClassroom[] => {
       return state.classrooms.filter((item) => {
-        const matchCampus = state.selectedCampus === 'all' || item.campus === state.selectedCampus;
+        const matchCampus =
+          state.selectedCampus === 'all' ||
+          effectiveCampus(item.campus, item.building) === state.selectedCampus;
         const matchBuilding = state.selectedBuilding === 'all' || item.building === state.selectedBuilding;
         const matchWeek =
           state.selectedWeek === 'all' || item.week === undefined || item.week === state.selectedWeek;
@@ -359,7 +365,9 @@ export const useCampusServiceStore = defineStore('campusService', {
         campus !== 'all' &&
         this.selectedBuilding !== 'all' &&
         !this.classrooms.some(
-          (c) => c.campus === campus && c.building === this.selectedBuilding
+          (c) =>
+            effectiveCampus(c.campus, c.building) === campus &&
+            c.building === this.selectedBuilding
         )
       ) {
         this.selectedBuilding = 'all';
