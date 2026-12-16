@@ -153,14 +153,18 @@
             <div
               ref="seatMapScroll"
               class="seat-map-scroll"
+              :style="{ aspectRatio: seatMapAspect }"
               @pointerdown="onSeatMapPointerDown"
               @pointermove="onSeatMapPointerMove"
               @pointerup="onSeatMapPointerEnd"
               @pointercancel="onSeatMapPointerEnd"
               @click.capture="onSeatMapClickCapture"
             >
-              <div ref="seatMapBox" class="seat-map" :style="{ width: `${seatZoom * 100}%` }">
-                <img :src="seatMapImages!.free" class="seat-map-bg" alt="" @load="measureSeatMap" />
+              <div
+                class="seat-map"
+                :style="{ transform: `translate(${seatPan.x}px, ${seatPan.y}px) scale(${seatZoom})` }"
+              >
+                <img :src="seatMapImages!.free" class="seat-map-bg" alt="" @load="onSeatMapImageLoad" />
                 <button
                   v-for="s in mappedSeats"
                   :key="s.id"
@@ -176,7 +180,7 @@
             </div>
             <div class="seat-zoom-slider" aria-label="缩放">
               <span>+</span>
-              <input v-model.number="seatZoom" type="range" min="1" max="4" step="0.1" aria-label="平面图缩放" />
+              <input :value="seatZoom" type="range" min="1" max="4" step="0.1" aria-label="平面图缩放" @input="onSeatZoomSlider" />
               <span>−</span>
             </div>
             </div>
@@ -326,7 +330,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch } from 'vue';
 import {
   IonModal,
   IonHeader,
@@ -364,6 +368,7 @@ import {
   seatMapImageFor,
 } from '@/services/librarySpace';
 import { openExternalUrl } from '@/services/externalBrowser';
+import { clampSeatMapPan, zoomSeatMapAtPoint, type SeatMapPan } from '@/utils/seatMapZoom';
 import { NativeService, ImpactStyle } from '@/services/native';
 
 const props = defineProps<{ isOpen: boolean }>();
@@ -405,41 +410,55 @@ const seatId = ref('');
 const seatLoading = ref(false);
 const seatView = ref<'map' | 'list'>('map');
 const seatZoom = ref(1);
+const seatPan = ref<SeatMapPan>({ x: 0, y: 0 });
 const seatMapImages = ref<SeatMapImages | null>(null);
-const seatMapBox = ref<HTMLElement | null>(null);
-const seatMapSize = ref({ w: 0, h: 0 });
+// 视口宽高比固定为底图原始比例，缩放只做等比 transform，视口不随缩放变形。
+const seatMapAspect = ref('3 / 2');
 const mappedSeats = computed(() =>
   seats.value.filter((s) => s.x != null && s.y != null && s.w != null && s.h != null)
 );
 const seatMapAvailable = computed(() => !!seatMapImages.value && mappedSeats.value.length > 0);
-const measureSeatMap = () => {
-  const el = seatMapBox.value;
-  if (el) seatMapSize.value = { w: el.clientWidth, h: el.clientHeight };
+const onSeatMapImageLoad = (e: Event) => {
+  const img = e.target as HTMLImageElement;
+  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    seatMapAspect.value = `${img.naturalWidth} / ${img.naturalHeight}`;
+  }
 };
-watch(seatZoom, () => nextTick(measureSeatMap));
 
 // 平面图手势：双指捏合缩放（1–4 倍，与右侧滑块同步）、单指拖动平移；
 // 拖动/捏合后抑制座位 click，避免误选。
 const seatMapScroll = ref<HTMLElement | null>(null);
 const seatPointers = new Map<number, { x: number; y: number }>();
-let pinchStart: { dist: number; zoom: number; cx: number; cy: number } | null = null;
+let pinchStart: { dist: number; zoom: number; pan: SeatMapPan; mx: number; my: number } | null = null;
 let panLast: { x: number; y: number } | null = null;
 let seatGestureMoved = false;
 let suppressSeatClick = false;
 
-const clampSeatZoom = (z: number) => Math.min(4, Math.max(1, z));
+const seatViewportSize = () => {
+  const el = seatMapScroll.value;
+  return { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 };
+};
+
+const onSeatZoomSlider = (e: Event) => {
+  const next = Number((e.target as HTMLInputElement).value);
+  const { w, h } = seatViewportSize();
+  const r = zoomSeatMapAtPoint(seatZoom.value, next, seatPan.value, w / 2, h / 2, w, h);
+  seatZoom.value = r.zoom;
+  seatPan.value = r.pan;
+};
 
 const onSeatMapPointerDown = (e: PointerEvent) => {
   seatPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   seatGestureMoved = false;
   if (seatPointers.size === 2) {
     const [a, b] = [...seatPointers.values()];
-    const el = seatMapScroll.value;
+    const rect = seatMapScroll.value?.getBoundingClientRect();
     pinchStart = {
       dist: Math.hypot(a.x - b.x, a.y - b.y),
       zoom: seatZoom.value,
-      cx: el ? el.scrollLeft + (a.x + b.x) / 2 - el.getBoundingClientRect().left : 0,
-      cy: el ? el.scrollTop + (a.y + b.y) / 2 - el.getBoundingClientRect().top : 0,
+      pan: { ...seatPan.value },
+      mx: rect ? (a.x + b.x) / 2 - rect.left : 0,
+      my: rect ? (a.y + b.y) / 2 - rect.top : 0,
     };
     panLast = null;
   } else if (seatPointers.size === 1) {
@@ -455,23 +474,38 @@ const onSeatMapPointerMove = (e: PointerEvent) => {
   if (seatPointers.size === 2 && pinchStart && pinchStart.dist > 0) {
     const [a, b] = [...seatPointers.values()];
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
-    const next = clampSeatZoom((pinchStart.zoom * dist) / pinchStart.dist);
-    if (Math.abs(next - seatZoom.value) > 0.001) seatGestureMoved = true;
-    const ratio = next / pinchStart.zoom;
-    seatZoom.value = next;
+    const { w, h } = seatViewportSize();
+    // 锚点取当前双指中点，起始平移/倍数取手势开始值，避免逐帧漂移。
     const rect = el.getBoundingClientRect();
     const mx = (a.x + b.x) / 2 - rect.left;
     const my = (a.y + b.y) / 2 - rect.top;
-    nextTick(() => {
-      el.scrollLeft = pinchStart!.cx * ratio - mx;
-      el.scrollTop = pinchStart!.cy * ratio - my;
-    });
+    const startPan = {
+      x: pinchStart.pan.x + (mx - pinchStart.mx),
+      y: pinchStart.pan.y + (my - pinchStart.my),
+    };
+    const r = zoomSeatMapAtPoint(
+      pinchStart.zoom,
+      (pinchStart.zoom * dist) / pinchStart.dist,
+      startPan,
+      mx,
+      my,
+      w,
+      h,
+    );
+    if (Math.abs(r.zoom - seatZoom.value) > 0.001) seatGestureMoved = true;
+    seatZoom.value = r.zoom;
+    seatPan.value = r.pan;
   } else if (seatPointers.size === 1 && panLast) {
     const dx = e.clientX - panLast.x;
     const dy = e.clientY - panLast.y;
     if (Math.abs(dx) + Math.abs(dy) > 2) seatGestureMoved = true;
-    el.scrollLeft -= dx;
-    el.scrollTop -= dy;
+    const { w, h } = seatViewportSize();
+    seatPan.value = clampSeatMapPan(
+      { x: seatPan.value.x + dx, y: seatPan.value.y + dy },
+      seatZoom.value,
+      w,
+      h,
+    );
     panLast = { x: e.clientX, y: e.clientY };
   }
 };
@@ -500,18 +534,20 @@ const onSeatMapClickCapture = (e: MouseEvent) => {
 };
 
 const seatMapStyle = (s: SeatItem) => {
-  const { w: cw, h: ch } = seatMapSize.value;
-  const left = ((s.x ?? 0) / 100) * cw;
-  const top = ((s.y ?? 0) / 100) * ch;
+  // 全百分比定位 + 背景裁切，随父级 transform 等比缩放，不依赖像素测量。
+  const x = s.x ?? 0;
+  const y = s.y ?? 0;
+  const w = s.w ?? 0;
+  const h = s.h ?? 0;
   const img = seatMapImages.value ? seatMapImageFor(s, seatMapImages.value, seatId.value === s.id) : '';
   return {
-    left: `${left}px`,
-    top: `${top}px`,
-    width: `${((s.w ?? 0) / 100) * cw}px`,
-    height: `${((s.h ?? 0) / 100) * ch}px`,
+    left: `${x}%`,
+    top: `${y}%`,
+    width: `${w}%`,
+    height: `${h}%`,
     backgroundImage: img ? `url("${img}")` : '',
-    backgroundPosition: `-${left}px -${top}px`,
-    backgroundSize: `${cw}px auto`,
+    backgroundPosition: `${w < 100 ? (x / (100 - w)) * 100 : 0}% ${h < 100 ? (y / (100 - h)) * 100 : 0}%`,
+    backgroundSize: `${w > 0 ? 10000 / w : 100}% ${h > 0 ? 10000 / h : 100}%`,
   };
 };
 
@@ -570,7 +606,7 @@ const loadSeats = async () => {
     seats.value = list;
     seatMapImages.value = images;
     seatZoom.value = 1;
-    nextTick(measureSeatMap);
+    seatPan.value = { x: 0, y: 0 };
     if (!seats.value.some((s) => s.id === seatId.value && s.free)) seatId.value = '';
   } finally {
     seatLoading.value = false;
@@ -865,12 +901,12 @@ watch(
   margin: 4px 16px;
 }
 .seat-map-scroll {
-  overflow: auto;
+  position: relative;
+  overflow: hidden;
   flex: 1;
   min-width: 0;
   border: 1px solid var(--tj-border-subtle);
   border-radius: 8px;
-  max-height: 60vh;
   touch-action: none;
   overscroll-behavior: contain;
 }
@@ -893,13 +929,15 @@ watch(
   accent-color: var(--ion-color-primary);
 }
 .seat-map {
-  position: relative;
-  min-width: 100%;
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 .seat-map-bg {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
 }
 .seat-map-item {
   position: absolute;

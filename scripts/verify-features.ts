@@ -58,6 +58,7 @@ import {
   parseSeatMapImages,
   seatMapImageFor,
 } from '../src/services/librarySpace';
+import { clampSeatMapZoom, clampSeatMapPan, zoomSeatMapAtPoint } from '../src/utils/seatMapZoom';
 import { useCampusServiceStore } from '../src/stores/campusService';
 import { useScheduleStore } from '../src/stores/schedule';
 import { Tongji1SystemParser } from '../src/parsers/tongji1';
@@ -969,6 +970,20 @@ async function testFeatures() {
     seatMapImageFor(seatList[1], seatMapImgs, false) === seatMapImgs.book &&
     seatMapImageFor(seatList[0], seatMapImgs, true) === seatMapImgs.config &&
     parseSeatMapImages({}) === null);
+  // 平面图缩放几何（2026-12-16 真机反馈：放大时视口被拉长变形）
+  check('图书馆座位：缩放倍数钳制 1–4',
+    clampSeatMapZoom(0.5) === 1 && clampSeatMapZoom(9) === 4 && clampSeatMapZoom(2.5) === 2.5);
+  check('图书馆座位：平移钳制在图内（1 倍不可移、放大不露空白）',
+    JSON.stringify(clampSeatMapPan({ x: 50, y: -50 }, 1, 300, 200)) === '{"x":0,"y":0}' &&
+    JSON.stringify(clampSeatMapPan({ x: -999, y: 999 }, 3, 300, 200)) === '{"x":-600,"y":0}' &&
+    JSON.stringify(clampSeatMapPan({ x: -100, y: -80 }, 3, 300, 200)) === '{"x":-100,"y":-80}');
+  const zoomCenter = zoomSeatMapAtPoint(1, 2, { x: 0, y: 0 }, 150, 100, 300, 200);
+  const zoomCorner = zoomSeatMapAtPoint(1, 4, { x: 0, y: 0 }, 0, 0, 300, 200);
+  const zoomOut = zoomSeatMapAtPoint(4, 1, { x: -900, y: -600 }, 150, 100, 300, 200);
+  check('图书馆座位：锚点缩放内容点不动、缩回 1 倍平移归零',
+    zoomCenter.zoom === 2 && zoomCenter.pan.x === -150 && zoomCenter.pan.y === -100 &&
+    zoomCorner.pan.x === 0 && zoomCorner.pan.y === 0 &&
+    zoomOut.zoom === 1 && zoomOut.pan.x === 0 && zoomOut.pan.y === 0);
   const librarySpaceSrc = readFileSync(
     resolve(process.cwd(), 'src/services/librarySpace.ts'), 'utf-8');
   check('接线：图书馆空间 OAuth 入口与 cas 换 token、bearer 鉴权',
@@ -984,6 +999,11 @@ async function testFeatures() {
   check('接线：座位预约 segment 存在且无错误未开放提示',
     libraryModalSrc.includes('value="seat"') &&
     !libraryModalSrc.includes('座位预约模块服务端当前未开放'));
+  check('接线：平面图视口固定宽高比、缩放只用 transform（不改宽度拉长容器）',
+    libraryModalSrc.includes('aspectRatio: seatMapAspect') &&
+    libraryModalSrc.includes('scale(${seatZoom})') &&
+    !libraryModalSrc.includes('seatZoom * 100') &&
+    !libraryModalSrc.includes('max-height: 60vh'));
   console.log('');
 
   console.log('====================================================');
