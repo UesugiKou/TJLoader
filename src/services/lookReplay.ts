@@ -153,6 +153,8 @@ export interface LookSub {
   startAt: Date | null;
   endAt: Date | null;
   room: string;
+  /** startAt 只有日期、没有时刻（服务端只给日期字段时）。 */
+  dateOnly?: boolean;
 }
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -266,7 +268,7 @@ export function parseLookDateTime(v: unknown): Date | null {
   if (!s) return null;
   if (/^\d{10,13}$/.test(s)) return parseLookDateTime(Number(s));
   const m = s.match(
-    /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+    /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
   );
   if (m) {
     const d = new Date(
@@ -292,6 +294,12 @@ const SUB_START_FIELDS = [
   'play_time',
   'begin_at',
   'date_time',
+  'live_time',
+  'class_time',
+  'play_start_time',
+  'record_start_time',
+  'start',
+  'begin',
 ];
 const SUB_END_FIELDS = [
   'end_at',
@@ -300,6 +308,19 @@ const SUB_END_FIELDS = [
   'live_end_time',
   'endTime',
   'finish_at',
+  'play_end_time',
+  'end',
+];
+/** 只有日期的字段（与时刻字段拆开给时拼合）。 */
+const SUB_DATE_FIELDS = [
+  'live_date',
+  'class_date',
+  'sub_date',
+  'play_date',
+  'start_date',
+  'begin_date',
+  'date',
+  'day',
 ];
 const SUB_ROOM_FIELDS = ['room_name', 'room', 'classroom', 'classroom_name', 'place', 'location'];
 
@@ -336,6 +357,44 @@ function firstString(rec: Record<string, unknown>, fields: string[]): string {
   return '';
 }
 
+/** 原始值是否只有日期没有时刻（如 "2026-12-15"）。 */
+function isDateOnlyValue(v: unknown): boolean {
+  return typeof v === 'string' && /^\s*\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?\s*$/.test(v);
+}
+
+function firstDateWithKind(
+  rec: Record<string, unknown>,
+  fields: string[]
+): { date: Date; dateOnly: boolean } | null {
+  for (const f of fields) {
+    const d = parseLookDateTime(rec[f]);
+    if (d) return { date: d, dateOnly: isDateOnlyValue(rec[f]) };
+  }
+  for (const val of Object.values(rec)) {
+    const nested = asRecord(val);
+    if (!nested) continue;
+    for (const f of fields) {
+      const d = parseLookDateTime(nested[f]);
+      if (d) return { date: d, dateOnly: isDateOnlyValue(nested[f]) };
+    }
+  }
+  return null;
+}
+
+/** 日期字段 + 纯时刻字段（如 play_time="10:00-11:35"）拼合。 */
+function combineDateAndClock(
+  rec: Record<string, unknown>
+): { date: Date; dateOnly: boolean } | null {
+  const datePart = firstDateWithKind(rec, SUB_DATE_FIELDS);
+  if (!datePart) return null;
+  const clockText = firstString(rec, SUB_START_FIELDS);
+  const clock = clockText.match(/(\d{1,2}):(\d{2})/);
+  if (!clock) return { date: datePart.date, dateOnly: true };
+  const d = new Date(datePart.date);
+  d.setHours(Number(clock[1]), Number(clock[2]), 0, 0);
+  return { date: d, dateOnly: false };
+}
+
 export function parseLookSubs(payload: unknown): LookSub[] {
   const root = asRecord(payload);
   const data = root ? (asRecord(root.data) ?? root) : null;
@@ -346,17 +405,26 @@ export function parseLookSubs(payload: unknown): LookSub[] {
       const s = asRecord(item);
       if (!s) return null;
       const title = str(s.sub_title ?? s.title ?? s.name);
-      let startAt = firstDate(s, SUB_START_FIELDS);
-      if (!startAt && title) startAt = parseLookDateTime(title);
+      let start = firstDateWithKind(s, SUB_START_FIELDS);
+      // 起始字段只有日期时，试着用日期+时刻拆分字段补时刻
+      if (!start || start.dateOnly) {
+        const combined = combineDateAndClock(s);
+        if (combined && (!start || !combined.dateOnly)) start = combined;
+      }
+      if (!start && title) {
+        const d = parseLookDateTime(title);
+        if (d) start = { date: d, dateOnly: !/\d{1,2}:\d{2}/.test(title) };
+      }
       return {
         id: str(s.id ?? s.sub_id ?? s.subId),
         type: str(s.type ?? s.sub_type),
         title,
         lecturer: str(s.lecturer_name ?? s.teacher_name ?? s.lecturer ?? s.teacher),
         status: Number(s.sub_status ?? s.status ?? NaN),
-        startAt,
+        startAt: start?.date ?? null,
         endAt: firstDate(s, SUB_END_FIELDS),
         room: firstString(s, SUB_ROOM_FIELDS),
+        dateOnly: start?.dateOnly ?? false,
       } as LookSub;
     })
     .filter((s): s is LookSub => !!s && !!s.id);
@@ -502,7 +570,7 @@ export function courseOccurrence(
   course: Course,
   termStartDate: string,
   week: number
-): { start: Date; end: Date; dateKey: string } | null {
+): { start: Date; end: Date; dateKey: string; week: number } | null {
   const base = new Date(`${termStartDate}T00:00:00`);
   if (isNaN(base.getTime()) || !Number.isFinite(week) || week < 1) return null;
   const day = new Date(base);
@@ -521,6 +589,7 @@ export function courseOccurrence(
     start,
     end,
     dateKey: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`,
+    week,
   };
 }
 
@@ -529,38 +598,101 @@ function dateKeyOf(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** 教室归一化：去校区括号/空格/全角，提取楼栋+房号核心（如 博楼B304）。 */
+export function normalizeRoom(raw: unknown): string {
+  return str(raw)
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
+export function roomsMatch(a: string, b: string): boolean {
+  const x = normalizeRoom(a);
+  const y = normalizeRoom(b);
+  if (!x || !y) return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  // 一侧只有房号（如 B304）、另一侧带楼名时按房号核心比对
+  const core = (v: string) => v.match(/[a-z]?\d{3,4}/)?.[0] ?? '';
+  const cx = core(x);
+  return !!cx && cx === core(y);
+}
+
+export interface LookSubDiagnostics {
+  total: number;
+  withStart: number;
+  sameDate: number;
+  /** 状态计数，如 "6:12,3:1"（不含课程名）。 */
+  statusCounts: string;
+  /** 同日候选与目标开始时间的最小差（分钟），无同日候选为 null。 */
+  nearestDiffMin: number | null;
+}
+
+export function lookSubDiagnostics(
+  subs: LookSub[],
+  occurrence: { start: Date; dateKey: string }
+): LookSubDiagnostics {
+  const counts = new Map<number, number>();
+  let withStart = 0;
+  let sameDate = 0;
+  let nearest: number | null = null;
+  for (const sub of subs) {
+    counts.set(sub.status, (counts.get(sub.status) ?? 0) + 1);
+    if (!sub.startAt) continue;
+    withStart += 1;
+    if (dateKeyOf(sub.startAt) !== occurrence.dateKey) continue;
+    sameDate += 1;
+    if (!sub.dateOnly) {
+      const diff = Math.abs(sub.startAt.getTime() - occurrence.start.getTime()) / 60_000;
+      if (nearest === null || diff < nearest) nearest = diff;
+    }
+  }
+  return {
+    total: subs.length,
+    withStart,
+    sameDate,
+    statusCounts: [...counts.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([k, v]) => `${Number.isNaN(k) ? '?' : k}:${v}`)
+      .join(','),
+    nearestDiffMin: nearest === null ? null : Math.round(nearest),
+  };
+}
+
+const WEEKDAY_CHARS = ['', '一', '二', '三', '四', '五', '六', '日'];
+
 /**
  * 单次课堂匹配：同日期 + 时间重叠/容差内（连堂多节可映射同一 sub），
  * 教师/教室作加分；最高分并列且无法区分时不猜测（返回 null）。
+ * 放宽（均要求唯一、不猜多义）：
+ * - 同日只有一个 sub（哪怕只有日期、时刻对不上）；
+ * - 同日最近候选在 3 小时内且与次近拉开 45 分钟以上；
+ * - 无时间字段但标题含「第N周」+ 星期且唯一。
  */
 export function matchLookSub(
   course: Course,
-  occurrence: { start: Date; end: Date; dateKey: string },
+  occurrence: { start: Date; end: Date; dateKey: string; week?: number },
   subs: LookSub[],
   toleranceMinutes = 45
 ): LookSub | null {
   const courseTeachers = splitTeacherNames(course.teacher);
+  const sameDate = subs.filter(
+    (s) => s.startAt && dateKeyOf(s.startAt) === occurrence.dateKey
+  );
   let best: { sub: LookSub; score: number } | null = null;
   let tied = false;
-  for (const sub of subs) {
-    if (!sub.startAt) continue;
-    if (dateKeyOf(sub.startAt) !== occurrence.dateKey) continue;
-    const subEnd = sub.endAt ?? new Date(sub.startAt.getTime() + 45 * 60_000);
-    const overlaps = sub.startAt <= occurrence.end && subEnd >= occurrence.start;
-    const startDiffMin = Math.abs(sub.startAt.getTime() - occurrence.start.getTime()) / 60_000;
+  for (const sub of sameDate) {
+    if (sub.dateOnly) continue;
+    const subEnd = sub.endAt ?? new Date(sub.startAt!.getTime() + 45 * 60_000);
+    const overlaps = sub.startAt! <= occurrence.end && subEnd >= occurrence.start;
+    const startDiffMin = Math.abs(sub.startAt!.getTime() - occurrence.start.getTime()) / 60_000;
     if (!overlaps && startDiffMin > toleranceMinutes) continue;
     let score = overlaps ? 100 : 50;
     score -= Math.min(40, startDiffMin);
     if (sub.lecturer && teachersMatch(courseTeachers, splitTeacherNames(sub.lecturer))) {
       score += 20;
     }
-    if (
-      sub.room &&
-      course.location &&
-      (course.location.includes(sub.room) || sub.room.includes(course.location))
-    ) {
-      score += 10;
-    }
+    if (roomsMatch(sub.room, course.location)) score += 10;
     if (!best || score > best.score) {
       best = { sub, score };
       tied = false;
@@ -568,7 +700,40 @@ export function matchLookSub(
       tied = true;
     }
   }
-  return best && !tied ? best.sub : null;
+  if (best && !tied) return best.sub;
+  if (best && tied) return null;
+
+  // 同日唯一 sub：日期已对上且无第二场，不因时刻形态放弃
+  if (sameDate.length === 1) return sameDate[0];
+
+  // 同日多场但时刻都远：最近者明显胜出才取
+  const timed = sameDate
+    .filter((s) => !s.dateOnly)
+    .map((s) => ({
+      sub: s,
+      diff: Math.abs(s.startAt!.getTime() - occurrence.start.getTime()) / 60_000,
+    }))
+    .sort((a, b) => a.diff - b.diff);
+  if (
+    timed.length > 0 &&
+    timed[0].diff <= 180 &&
+    (timed.length === 1 || timed[1].diff - timed[0].diff >= 45)
+  ) {
+    return timed[0].sub;
+  }
+
+  // 无时间字段：标题「第N周」+ 星期唯一命中
+  if (occurrence.week) {
+    const weekday = WEEKDAY_CHARS[course.dayOfWeek] ?? '';
+    const byTitle = subs.filter((s) => {
+      if (s.startAt) return false;
+      const m = s.title.match(/第\s*(\d{1,2})\s*周/);
+      if (!m || Number(m[1]) !== occurrence.week) return false;
+      return !weekday || s.title.includes(`周${weekday}`) || s.title.includes(`星期${weekday}`);
+    });
+    if (byTitle.length === 1) return byTitle[0];
+  }
+  return null;
 }
 
 /* ================= 纯逻辑：状态文案与深链 ================= */
@@ -990,7 +1155,31 @@ export class LookReplayService {
     const occurrence = courseOccurrence(course, options.termStartDate, options.week);
     if (occurrence) {
       const subs = await this.fetchSubs(lookCourseId, options.accountHint);
-      const sub = matchLookSub(course, occurrence, subs);
+      // 目标周次无单次（如浏览未来周、该次尚未生成）时，回退到最近的
+      // 已上周次定位回放；目标周次有单次（含无回放状态）时不回退。
+      const fallbackWeeks = [...new Set(course.weeks)]
+        .filter((w) => w < options.week)
+        .sort((a, b) => b - a);
+      let matchedWeek = options.week;
+      let sub = matchLookSub(course, occurrence, subs);
+      if (!sub) {
+        for (const w of fallbackWeeks) {
+          const occ = courseOccurrence(course, options.termStartDate, w);
+          if (!occ) continue;
+          sub = matchLookSub(course, occ, subs);
+          if (sub) {
+            matchedWeek = w;
+            break;
+          }
+        }
+      }
+      const diag = lookSubDiagnostics(subs, occurrence);
+      logger.info(
+        `[Look] 单次定位 目标周=${options.week} 日期=${occurrence.dateKey} ` +
+          `sub总数=${diag.total} 有时间=${diag.withStart} 同日=${diag.sameDate} ` +
+          `状态=${diag.statusCounts || '-'} 最近时间差分=${diag.nearestDiffMin ?? '-'} ` +
+          `命中=${sub ? `第${matchedWeek}周` : '无'}`
+      );
       if (sub) {
         return {
           kind: 'sub',

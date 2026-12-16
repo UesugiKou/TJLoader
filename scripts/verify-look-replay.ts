@@ -17,6 +17,8 @@ import {
   matchLookCourse,
   courseOccurrence,
   matchLookSub,
+  lookSubDiagnostics,
+  roomsMatch,
   lookSubAction,
   buildLookSubUrl,
   buildLookCourseUrl,
@@ -292,6 +294,60 @@ async function main() {
   check(
     '无时间字段的 sub 不匹配',
     matchLookSub(testCourse(), occ!, [sub({ startAt: null })]) === null
+  );
+  // 放宽定位（2026-12-16：课程匹配成功但未定位到本次课堂）
+  check(
+    '同日唯一 sub 只有日期也定位',
+    matchLookSub(testCourse(), occ!, [
+      sub({ startAt: new Date(2026, 8, 14, 0, 0), endAt: null, dateOnly: true }),
+    ])?.id === '7001'
+  );
+  check(
+    '同日多场时刻都远时最近明显胜出才取',
+    matchLookSub(testCourse(), occ!, [
+      sub({ id: '7001', startAt: new Date(2026, 8, 14, 10, 30), endAt: null }),
+      sub({ id: '7002', startAt: new Date(2026, 8, 14, 13, 30), endAt: null }),
+    ])?.id === '7001' &&
+      matchLookSub(testCourse(), occ!, [
+        sub({ id: '7001', startAt: new Date(2026, 8, 14, 10, 30), endAt: null }),
+        sub({ id: '7002', startAt: new Date(2026, 8, 14, 10, 50), endAt: null }),
+      ]) === null
+  );
+  check(
+    '无时间字段标题第N周+星期唯一命中',
+    matchLookSub(testCourse(), occ!, [
+      sub({ id: '7001', startAt: null, endAt: null, title: '第1周 周一' }),
+      sub({ id: '7002', startAt: null, endAt: null, title: '第2周 周一' }),
+    ])?.id === '7001'
+  );
+  check('教室归一化（校区括号/房号核心）',
+    roomsMatch('测试楼101（嘉定校区）', '101') && roomsMatch('B304', '博楼B304 (嘉定校区)') &&
+    !roomsMatch('B304', 'B305'));
+  const dateClockSubs = parseLookSubs({
+    data: {
+      sub_list: [
+        { id: 7101, sub_status: 6, live_date: '2026-09-14', play_time: '08:00-09:35' },
+        { id: 7102, sub_status: 6, play_time: '2026-09-21' },
+        { id: 7103, sub_status: 3, play_time: '2026.09.28 08:00' },
+      ],
+    },
+  });
+  check(
+    'sub 日期+纯时刻拼合、只有日期标记、点分隔日期',
+    dateClockSubs.length === 3 &&
+      dateClockSubs[0].startAt?.getHours() === 8 &&
+      dateClockSubs[0].dateOnly === false &&
+      dateClockSubs[1].dateOnly === true &&
+      dateClockSubs[2].startAt?.getDate() === 28
+  );
+  const diag = lookSubDiagnostics(
+    [sub({}), sub({ id: '7002', status: 3, startAt: null, endAt: null })],
+    occ!
+  );
+  check(
+    '单次定位诊断（总数/状态计数/同日/最近时间差）',
+    diag.total === 2 && diag.withStart === 1 && diag.sameDate === 1 &&
+      diag.statusCounts === '3:1,6:1' && diag.nearestDiffMin === 0
   );
 
   // ---------- 状态文案与深链 ----------
