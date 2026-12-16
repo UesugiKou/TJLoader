@@ -445,12 +445,12 @@
       </ion-modal>
 
       <!-- ====================== 课程详情模态弹窗 ====================== -->
-      <ion-modal :is-open="selectedCourse !== null" @didDismiss="selectedCourse = null" class="course-detail-modal">
+      <ion-modal :is-open="selectedCourse !== null" @didDismiss="onCourseDetailDismiss" class="course-detail-modal">
         <ion-header>
           <ion-toolbar color="primary">
             <ion-title>课程明细</ion-title>
             <ion-buttons slot="end">
-              <ion-button @click="selectedCourse = null">
+              <ion-button @click="closeCourseDetail">
                 <ion-icon slot="icon-only" :icon="closeOutline"></ion-icon>
               </ion-button>
             </ion-buttons>
@@ -804,6 +804,7 @@ import { useScheduleStore } from '@/stores/schedule';
 import { useAuthStore } from '@/stores/auth';
 import {
   LookReplayService,
+  ReplayRequestGate,
   buildLookHomeUrl,
   type LookReplayOutcome,
 } from '@/services/lookReplay';
@@ -1317,22 +1318,28 @@ const chooseReplayWeek = (course: Course): number => {
   return past.length > 0 ? Math.max(...past) : (course.weeks[0] ?? displayed);
 };
 
+const replayGate = new ReplayRequestGate();
+
 const loadReplay = async (course: Course | null) => {
   if (!course) return;
+  // 每门课独立发令牌：快速切换时旧课程迟到结果不得覆盖新课程
+  const token = replayGate.begin(course.id);
   replayState.value = 'loading';
   replayOutcome.value = null;
   replayError.value = '';
   try {
-    replayOutcome.value = await LookReplayService.getReplayForCourse(course, {
+    const outcome = await LookReplayService.getReplayForCourse(course, {
       termStartDate: scheduleStore.termStartDate,
       week: chooseReplayWeek(course),
       accountHint: authStore.user?.studentId || authStore.savedUsername,
       termLabel: scheduleStore.selectedTerm,
     });
-    // 详情已切换/关闭时丢弃过期结果
+    if (!replayGate.isCurrent(token, course.id)) return;
     if (selectedCourse.value?.id !== course.id) return;
+    replayOutcome.value = outcome;
     replayState.value = 'ready';
   } catch (err) {
+    if (!replayGate.isCurrent(token, course.id)) return;
     if (selectedCourse.value?.id !== course.id) return;
     replayState.value = 'error';
     replayError.value =
@@ -1359,8 +1366,33 @@ const openLookHome = async () => {
 
 const openCourseDetail = (course: Course) => {
   NativeService.impact(ImpactStyle.Light);
+  courseDetailCloseExpected = false;
   selectedCourse.value = course;
   void loadReplay(course);
+};
+
+const resetReplay = () => {
+  replayGate.invalidate();
+  replayState.value = 'idle';
+  replayOutcome.value = null;
+  replayError.value = '';
+};
+
+let courseDetailCloseExpected = false;
+
+const closeCourseDetail = () => {
+  courseDetailCloseExpected = true;
+  selectedCourse.value = null;
+  resetReplay();
+};
+
+const onCourseDetailDismiss = () => {
+  const expected = courseDetailCloseExpected;
+  courseDetailCloseExpected = false;
+  // 程序关闭后动画期间已打开新课程：迟到的 didDismiss 不触碰新课程
+  if (expected && selectedCourse.value !== null) return;
+  selectedCourse.value = null;
+  resetReplay();
 };
 
 const actualCurrentWeek = computed(() =>

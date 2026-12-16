@@ -635,6 +635,31 @@ export type LookReplayOutcome =
   | { kind: 'course-page'; lookCourseId: string; url: string; method: LookMatchMethod }
   | { kind: 'home'; url: string; reason: string };
 
+/**
+ * 课程详情回放请求门控：每打开一门课发一个递增令牌，只有最新令牌
+ * 的结果可写入界面。先开无回放课（首次匹配含会话换取、较慢）、再切
+ * 有回放课时，旧请求后完成也不能覆盖新课程的匹配结果；关闭详情
+ * invalidate 后迟到结果一律丢弃。
+ */
+export class ReplayRequestGate {
+  private seq = 0;
+  private courseId = '';
+
+  begin(courseId: string): number {
+    this.courseId = courseId;
+    return ++this.seq;
+  }
+
+  isCurrent(token: number, courseId: string): boolean {
+    return token === this.seq && courseId === this.courseId;
+  }
+
+  invalidate(): void {
+    this.seq += 1;
+    this.courseId = '';
+  }
+}
+
 const SUB_CACHE_TTL_MS = 5 * 60_000;
 const COURSE_CACHE_TTL_MS = 30 * 60_000;
 

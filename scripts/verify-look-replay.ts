@@ -21,6 +21,7 @@ import {
   buildLookSubUrl,
   buildLookCourseUrl,
   buildLookHomeUrl,
+  ReplayRequestGate,
   type LookCourse,
   type LookSub,
 } from '../src/services/lookReplay';
@@ -414,6 +415,21 @@ async function main() {
       parsed.courses[0].teachingClassId === '1000000000000001'
   );
 
+  // ---------- 匹配状态跨课程残留回归 ----------
+  {
+    const gate = new ReplayRequestGate();
+    const tokenA = gate.begin('course-a'); // 无回放课先开，匹配较慢
+    const tokenB = gate.begin('course-b'); // 随即切有回放课
+    check('旧课程迟到结果被门控丢弃', !gate.isCurrent(tokenA, 'course-a'));
+    check('新课程结果可写入', gate.isCurrent(tokenB, 'course-b'));
+    check('同课重试发新令牌、旧令牌失效', (() => {
+      const retry = gate.begin('course-b');
+      return !gate.isCurrent(tokenB, 'course-b') && gate.isCurrent(retry, 'course-b');
+    })());
+    gate.invalidate(); // 关闭详情
+    check('关闭后迟到结果丢弃', !gate.isCurrent(tokenB, 'course-b'));
+  }
+
   // ---------- 源码接线断言 ----------
   const authSrc = readFileSync(resolve('src/stores/auth.ts'), 'utf8');
   check(
@@ -430,6 +446,13 @@ async function main() {
     '课程详情接入 Look 回放与外部浏览器',
     scheduleSrc.includes('LookReplayService.getReplayForCourse') &&
       scheduleSrc.includes('openExternalUrl')
+  );
+  check(
+    '回放结果先过门控校验再写入状态（防跨课程残留）',
+    scheduleSrc.includes('replayGate.begin(course.id)') &&
+      scheduleSrc.indexOf('replayGate.isCurrent(token, course.id)') <
+        scheduleSrc.indexOf('replayOutcome.value = outcome') &&
+      !scheduleSrc.includes('replayOutcome.value = await')
   );
   const lookSrc = readFileSync(resolve('src/services/lookReplay.ts'), 'utf8');
   check(
