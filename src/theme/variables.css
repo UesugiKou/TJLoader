@@ -217,3 +217,40 @@
     --tj-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.38);
   }
 }
+
+/* 分段控件统一：固定高度、文字垂直居中、选中块与底槽比例协调（全应用 ion-segment） */
+ion-segment {
+  --background: var(--tj-surface-subtle);
+  border-radius: 12px;
+  padding: 3px;
+  min-height: 42px;
+}
+
+ion-segment-button {
+  --border-radius: 9px;
+  --color: var(--tj-text-secondary);
+  --color-checked: var(--tj-primary-soft-text);
+  --indicator-color: var(--tj-surface-elevated);
+  --indicator-box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  min-height: 36px;
+  font-size: 14px;
+  text-transform: none;
+}
+
+ion-segment-button::part(native) {
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+ion-segment-button ion-label {
+  margin: 0;
+  line-height: 1.2;
+}
+
+ion-segment-button.segment-button-checked {
+  font-weight: 600;
+}
