@@ -414,6 +414,95 @@ async function testCalendarAndServices() {
   }
   console.log('✅ Passed: 重复展开去重与旧事件标记清理挑选正确\n');
 
+  // 自定义日历名称 + 导入课程勾选（2026-12-16 追加功能）
+  const {
+    normalizeCalendarTitle,
+    courseImportKey,
+    groupCoursesForImport,
+    filterCoursesForImport,
+  } = await import('../src/services/calendarSync');
+  if (normalizeCalendarTitle('  我的课表 ', 'TJLoader 课表') !== '我的课表') {
+    throw new Error('自定义日历名应去空白后使用');
+  }
+  if (normalizeCalendarTitle('   ', 'TJLoader 课表') !== 'TJLoader 课表') {
+    throw new Error('自定义日历名为空时应回退默认名');
+  }
+  if (normalizeCalendarTitle(null, 'TJLoader 考试') !== 'TJLoader 考试') {
+    throw new Error('未设置自定义日历名时应为默认名');
+  }
+  // 改名后旧日历事件仍可清：备注标记不变 + 清理认新旧两个日历 id
+  const staleRenamed = CalendarSyncService.selectStaleEventIds(
+    [
+      { id: 'old1', description: 'TJLoader 课程 · 第 1 周', calendarId: 'old-cal' },
+      { id: 'old2', description: '', calendarId: 'old-cal' },
+      { id: 'new1', description: 'TJLoader 课程 · 第 2 周', calendarId: 'new-cal' },
+      { id: 'mine', description: '自己建的事件', calendarId: 'personal' },
+    ],
+    'TJLoader 课程',
+    ['new-cal', 'old-cal']
+  );
+  if (JSON.stringify(staleRenamed.sort()) !== JSON.stringify(['new1', 'old1', 'old2'])) {
+    throw new Error(`改名后旧事件挑选应为 new1,old1,old2，实际 ${staleRenamed}`);
+  }
+  const importCourses: Course[] = [
+    { id: 'i1', name: '高等数学', code: 'MATH1001', location: '教学南楼 201', teacher: '李华', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 2] },
+    { id: 'i2', name: '高等数学', code: 'MATH1001', location: '教学南楼 201', teacher: '李华', dayOfWeek: 3, startSection: 3, endSection: 4, weeks: [1, 2] },
+    { id: 'i3', name: '大学物理', location: '', teacher: '李华', dayOfWeek: 2, startSection: 5, endSection: 6, weeks: [1] },
+  ];
+  const groups = groupCoursesForImport(importCourses);
+  if (groups.length !== 2 || groups[0].slotCount !== 2) {
+    throw new Error(`同课多时段应聚合为一组，实际 ${JSON.stringify(groups)}`);
+  }
+  if (!groups[0].slotsText.includes('周一 第1-2节') || !groups[0].slotsText.includes('周三 第3-4节')) {
+    throw new Error(`时段摘要不正确：${groups[0].slotsText}`);
+  }
+  if (courseImportKey(importCourses[0]) !== courseImportKey(importCourses[1])) {
+    throw new Error('同一门课不同时段应共用勾选标识');
+  }
+  // 取消勾选整门课：全部时段都不导入；新课程不在排除集默认导入
+  const filtered = filterCoursesForImport(importCourses, [courseImportKey(importCourses[0])]);
+  if (filtered.length !== 1 || filtered[0].name !== '大学物理') {
+    throw new Error(`取消勾选后应只剩大学物理，实际 ${filtered.map((c) => c.name)}`);
+  }
+  if (filterCoursesForImport(importCourses, []).length !== 3) {
+    throw new Error('排除集为空时应全部导入');
+  }
+  // 取消勾选课程的旧事件清除路径：其事件备注带 TJLoader 课程 标记，
+  // 重导入标记扫描必然选中（与是否仍在导入列表无关）
+  const staleExcluded = CalendarSyncService.selectStaleEventIds(
+    [{ id: 'x1', description: 'TJLoader 课程 · 第 5 周', calendarId: 'any' }],
+    'TJLoader 课程',
+    []
+  );
+  if (JSON.stringify(staleExcluded) !== JSON.stringify(['x1'])) {
+    throw new Error('被取消勾选课程的旧事件应被标记扫描选中清除');
+  }
+  console.log('✅ Passed: 自定义日历名归一化/改名清理兼容、导入勾选聚合与过滤正确\n');
+
+  // 持久化往返（Node 下给 Preferences 的 web 实现补 localStorage 桩）
+  const lsStore = new Map<string, string>();
+  (globalThis as any).window = {
+    localStorage: {
+      getItem: (k: string) => (lsStore.has(k) ? lsStore.get(k)! : null),
+      setItem: (k: string, v: string) => void lsStore.set(k, String(v)),
+      removeItem: (k: string) => void lsStore.delete(k),
+      clear: () => lsStore.clear(),
+      key: (i: number) => Array.from(lsStore.keys())[i] ?? null,
+      get length() { return lsStore.size; },
+    },
+  };
+  await CalendarSyncService.setCalendarTitles({ courseTitle: ' 我的课表 ', examTitle: '' });
+  const savedTitles = await CalendarSyncService.getCalendarTitles();
+  if (savedTitles.courseTitle !== '我的课表' || savedTitles.examTitle !== 'TJLoader 考试') {
+    throw new Error(`日历名持久化往返不正确：${JSON.stringify(savedTitles)}`);
+  }
+  await CalendarSyncService.setExcludedCourseKeys(['code:MATH1001', 'code:MATH1001']);
+  const savedExcluded = await CalendarSyncService.getExcludedCourseKeys();
+  if (JSON.stringify(savedExcluded) !== JSON.stringify(['code:MATH1001'])) {
+    throw new Error(`勾选排除集持久化往返不正确：${JSON.stringify(savedExcluded)}`);
+  }
+  console.log('✅ Passed: 自定义日历名与勾选排除集持久化往返正确\n');
+
   console.log('====================================================');
   console.log('   🎉 课表日历导出与校园业务服务功能验证全部通过！');
   console.log('====================================================');

@@ -589,6 +589,30 @@
             </ion-item>
           </ion-list>
 
+          <ion-item-divider class="ion-margin-top">
+            <ion-label>导入课程选择（{{ selectedImportGroupCount }}/{{ importGroups.length }} 门）</ion-label>
+            <ion-button slot="end" fill="clear" size="small" @click="handleSelectAllImportCourses">
+              全选
+            </ion-button>
+          </ion-item-divider>
+          <p class="sync-note">取消勾选的课程不会导入系统日历与课程 .ics（如期中前决定退课）；选择会保存，下次导入沿用，新课程默认勾选。重新同步时会清除被取消课程此前写入的日程。</p>
+          <ion-list lines="inset" class="import-course-list">
+            <ion-item v-for="group in importGroups" :key="group.key">
+              <ion-checkbox
+                slot="start"
+                :checked="!excludedCourseKeys.includes(group.key)"
+                @ionChange="handleImportCourseToggle(group.key, $event.detail.checked)"
+              ></ion-checkbox>
+              <ion-label class="ion-text-wrap">
+                {{ group.name }}
+                <p>{{ group.slotsText }}</p>
+              </ion-label>
+            </ion-item>
+            <ion-item v-if="importGroups.length === 0">
+              <ion-label>暂无课程</ion-label>
+            </ion-item>
+          </ion-list>
+
           <ion-button expand="block" color="primary" class="ion-margin-top" @click="handlePerformExport">
             <ion-icon slot="start" :icon="calendarOutline"></ion-icon>
             生成并导出课程 (.ics)
@@ -627,7 +651,7 @@
             <ion-item lines="none" class="dedicated-toggle-item">
               <ion-label class="ion-text-wrap">
                 写入专用日历
-                <p>课程写入「TJLoader 课表」、考试写入「TJLoader 考试」，便于在系统日历中单独开关；开启后首次同步会申请完整日历权限</p>
+                <p>课程写入「{{ courseCalendarTitle }}」、考试写入「{{ examCalendarTitle }}」，便于在系统日历中单独开关；开启后首次同步会申请完整日历权限</p>
               </ion-label>
               <ion-toggle
                 slot="end"
@@ -635,6 +659,25 @@
                 @ionChange="handleDedicatedCalendarToggle($event.detail.checked)"
               ></ion-toggle>
             </ion-item>
+            <template v-if="useDedicatedCalendar">
+              <ion-item lines="none" class="dedicated-toggle-item">
+                <ion-label position="stacked">课程日历名称</ion-label>
+                <ion-input
+                  v-model="courseCalendarTitle"
+                  placeholder="TJLoader 课表"
+                  @ionChange="handleCalendarTitlesChange"
+                ></ion-input>
+              </ion-item>
+              <ion-item lines="none" class="dedicated-toggle-item">
+                <ion-label position="stacked">考试日历名称</ion-label>
+                <ion-input
+                  v-model="examCalendarTitle"
+                  placeholder="TJLoader 考试"
+                  @ionChange="handleCalendarTitlesChange"
+                ></ion-input>
+              </ion-item>
+              <p class="sync-note">改名后下次同步写入新名称的日历（不存在则创建），旧日历中本应用写入的日程会被清除，旧日历本身保留、由你在系统日历中管理；留空恢复默认名。</p>
+            </template>
             <ion-item lines="none" class="dedicated-toggle-item">
               <ion-label class="ion-text-wrap">
                 课前提醒（本地通知）
@@ -753,6 +796,7 @@ import {
   IonModal,
   IonInput,
   IonToggle,
+  IonCheckbox,
   IonToast,
 } from '@ionic/vue';
 import {
@@ -792,7 +836,11 @@ import { generateScheduleIcs, generateExamIcs, downloadOrShareIcs, TONGJI_SECTIO
 import { exportTimetablePng } from '@/utils/timetableImage';
 import { formatTermLabel } from '@/utils/gradeDisplay';
 import { formatTermShortLabel } from '@/utils/termOptions';
-import { CalendarSyncService } from '@/services/calendarSync';
+import {
+  CalendarSyncService,
+  groupCoursesForImport,
+  filterCoursesForImport,
+} from '@/services/calendarSync';
 import type { CalendarSyncRecord } from '@/services/calendarSync';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
 import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
@@ -890,6 +938,18 @@ watch(
 const exportCalendarName = ref('同济大学课程表');
 // 是否写入专用日历（TJLoader 课表 / TJLoader 考试），默认关闭；开启后首次同步会申请完整日历权限
 const useDedicatedCalendar = ref(false);
+// 自定义专用日历名称（课程/考试分别可改，持久化，默认 TJLoader 课表/考试）
+const courseCalendarTitle = ref('TJLoader 课表');
+const examCalendarTitle = ref('TJLoader 考试');
+// 导入课程勾选：被取消勾选的课程标识集合（持久化；新课程不在集合内默认勾选）
+const excludedCourseKeys = ref<string[]>([]);
+const importGroups = computed(() => groupCoursesForImport(scheduleStore.courses));
+const selectedImportGroupCount = computed(
+  () => importGroups.value.filter((g) => !excludedCourseKeys.value.includes(g.key)).length
+);
+const coursesForImport = computed(() =>
+  filterCoursesForImport(scheduleStore.courses, excludedCourseKeys.value)
+);
 // 是否开启课前提醒（本地通知，上课前 15 分钟），默认关闭
 const classReminderEnabled = ref(false);
 // 功能 7：上课勿扰提醒开关（降级实现：上课开始时发通知提醒手动开勿扰）
@@ -911,6 +971,10 @@ const syncStatusText = computed(() => {
 const openExportModal = async () => {
   syncRecord.value = await CalendarSyncService.getSyncRecord();
   useDedicatedCalendar.value = await CalendarSyncService.getUseDedicatedCalendar();
+  const titles = await CalendarSyncService.getCalendarTitles();
+  courseCalendarTitle.value = titles.courseTitle;
+  examCalendarTitle.value = titles.examTitle;
+  excludedCourseKeys.value = await CalendarSyncService.getExcludedCourseKeys();
   classReminderEnabled.value = await ReminderService.getEnabled();
   dndReminderEnabled.value = await DndReminderService.getEnabled();
   showExportModal.value = true;
@@ -919,6 +983,32 @@ const openExportModal = async () => {
 const handleDedicatedCalendarToggle = async (enabled: boolean) => {
   useDedicatedCalendar.value = enabled;
   await CalendarSyncService.setUseDedicatedCalendar(enabled);
+};
+
+const handleCalendarTitlesChange = async () => {
+  await CalendarSyncService.setCalendarTitles({
+    courseTitle: courseCalendarTitle.value,
+    examTitle: examCalendarTitle.value,
+  });
+  const titles = await CalendarSyncService.getCalendarTitles();
+  courseCalendarTitle.value = titles.courseTitle;
+  examCalendarTitle.value = titles.examTitle;
+};
+
+const handleImportCourseToggle = async (key: string, checked: boolean) => {
+  const next = new Set(excludedCourseKeys.value);
+  if (checked) {
+    next.delete(key);
+  } else {
+    next.add(key);
+  }
+  excludedCourseKeys.value = Array.from(next);
+  await CalendarSyncService.setExcludedCourseKeys(excludedCourseKeys.value);
+};
+
+const handleSelectAllImportCourses = async () => {
+  excludedCourseKeys.value = [];
+  await CalendarSyncService.setExcludedCourseKeys([]);
 };
 
 const handleClassReminderToggle = async (enabled: boolean) => {
@@ -1008,7 +1098,7 @@ const rewriteSyncedCourseAlerts = async (courseAlertMinutes?: number) => {
   try {
     const record = await CalendarSyncService.getSyncRecord();
     if (!record || record.courseCount === 0 || scheduleStore.courses.length === 0) return;
-    await CalendarSyncService.syncCourses(scheduleStore.courses, exportTermStartDate.value, {
+    await CalendarSyncService.syncCourses(coursesForImport.value, exportTermStartDate.value, {
       useDedicatedCalendar: useDedicatedCalendar.value,
       courseAlertMinutes,
     });
@@ -1025,7 +1115,7 @@ const handleSyncCourses = async () => {
     // 课前提醒开启时，课程日历事件不加系统日历提醒（由本地通知提醒，避免同一节课提醒两次）
     const remindersOn = await ReminderService.getEnabled();
     const { created, failed } = await CalendarSyncService.syncCourses(
-      scheduleStore.courses,
+      coursesForImport.value,
       exportTermStartDate.value,
       {
         useDedicatedCalendar: useDedicatedCalendar.value,
@@ -1403,7 +1493,7 @@ const handleRefreshExams = async () => {
 // 导出日历
 const handlePerformExport = async () => {
   try {
-    const icsString = generateScheduleIcs(scheduleStore.courses, {
+    const icsString = generateScheduleIcs(coursesForImport.value, {
       termStartDate: exportTermStartDate.value,
       calendarName: exportCalendarName.value,
     });
@@ -2080,6 +2170,10 @@ const getUrgencyColor = (level: string): string => {
   color: var(--tj-text-primary);
 }
 
+.import-course-list {
+  max-height: 264px;
+  overflow-y: auto;
+}
 .sync-note {
   font-size: 12px;
   line-height: 1.5;

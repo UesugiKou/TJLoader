@@ -22,6 +22,86 @@ const DEDICATED_EXAM_CALENDAR_COLOR = '#FF9F0A';
 /** 是否使用专用日历的偏好（默认关闭，保持现有默认日历与仅写入权限模型） */
 const USE_DEDICATED_CALENDAR_KEY = 'calendar_sync_use_dedicated';
 
+/** 自定义专用日历名称的偏好键（课程/考试分别可改，默认现名） */
+const COURSE_CALENDAR_TITLE_KEY = 'calendar_sync_course_calendar_title';
+const EXAM_CALENDAR_TITLE_KEY = 'calendar_sync_exam_calendar_title';
+
+/**
+ * 导入课程勾选的偏好键：存“被取消勾选的课程标识”集合（排除集）。
+ * 用排除集而非选中集，新出现的课程不在集合里、默认勾选；
+ * 退课等场景取消勾选后，下次导入沿用。
+ */
+const EXCLUDED_COURSE_KEYS_KEY = 'calendar_sync_excluded_course_keys';
+
+/** 归一化自定义日历名：去空白，空值回退默认名（纯函数，可单测） */
+export function normalizeCalendarTitle(
+  title: string | null | undefined,
+  fallback: string
+): string {
+  const t = (title || '').trim();
+  return t || fallback;
+}
+
+/**
+ * 导入勾选的课程稳定标识（纯函数，可单测）。
+ * 按课程聚合：同一门课多个时段（不同星期/节次）共用一个标识，
+ * 勾选/取消一次作用于全部时段（退课场景）。优先课程代码，
+ * 无代码时用课程名。
+ */
+export function courseImportKey(course: Course): string {
+  const code = (course.code || course.newCourseCode || '').trim();
+  return code ? `code:${code}` : `name:${course.name.trim()}`;
+}
+
+/** 导入勾选列表的一项：一门课（聚合其全部时段） */
+export interface CourseImportGroup {
+  key: string;
+  name: string;
+  code?: string;
+  /** 时段摘要，如「周一 第1-2节 · 周三 第3-4节」 */
+  slotsText: string;
+  slotCount: number;
+}
+
+const WEEKDAY_LABELS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+/** 把课程记录按课程聚合为勾选列表（保持首次出现顺序，纯函数，可单测） */
+export function groupCoursesForImport(courses: Course[]): CourseImportGroup[] {
+  const groups = new Map<string, CourseImportGroup & { slots: string[] }>();
+  for (const course of courses) {
+    const key = courseImportKey(course);
+    const slot = `${WEEKDAY_LABELS[course.dayOfWeek] || `周${course.dayOfWeek}`} 第${course.startSection}-${course.endSection}节`;
+    const existing = groups.get(key);
+    if (existing) {
+      if (!existing.slots.includes(slot)) existing.slots.push(slot);
+      existing.slotCount++;
+    } else {
+      groups.set(key, {
+        key,
+        name: course.name,
+        code: course.code || course.newCourseCode,
+        slotsText: '',
+        slotCount: 1,
+        slots: [slot],
+      });
+    }
+  }
+  return Array.from(groups.values()).map(({ slots, ...g }) => ({
+    ...g,
+    slotsText: slots.join(' · '),
+  }));
+}
+
+/** 按排除集过滤待导入课程（被取消勾选的整门课全部时段都不导入，纯函数，可单测） */
+export function filterCoursesForImport(
+  courses: Course[],
+  excludedKeys: Iterable<string>
+): Course[] {
+  const excluded = new Set(excludedKeys);
+  if (excluded.size === 0) return courses;
+  return courses.filter((c) => !excluded.has(courseImportKey(c)));
+}
+
 /**
  * 系统日历同步服务：把课程与考试写进手机系统日历（iOS 日历 / Android 日历）。
  *
@@ -75,6 +155,48 @@ export class CalendarSyncService {
     await StorageService.set(USE_DEDICATED_CALENDAR_KEY, enabled);
   }
 
+  /** 读取自定义专用日历名称（未设置/为空时为默认名） */
+  static async getCalendarTitles(): Promise<{ courseTitle: string; examTitle: string }> {
+    const [course, exam] = await Promise.all([
+      StorageService.get<string>(COURSE_CALENDAR_TITLE_KEY),
+      StorageService.get<string>(EXAM_CALENDAR_TITLE_KEY),
+    ]);
+    return {
+      courseTitle: normalizeCalendarTitle(course, DEDICATED_COURSE_CALENDAR_TITLE),
+      examTitle: normalizeCalendarTitle(exam, DEDICATED_EXAM_CALENDAR_TITLE),
+    };
+  }
+
+  /** 保存自定义专用日历名称（空值存默认名） */
+  static async setCalendarTitles(titles: {
+    courseTitle?: string;
+    examTitle?: string;
+  }): Promise<void> {
+    if (titles.courseTitle !== undefined) {
+      await StorageService.set(
+        COURSE_CALENDAR_TITLE_KEY,
+        normalizeCalendarTitle(titles.courseTitle, DEDICATED_COURSE_CALENDAR_TITLE)
+      );
+    }
+    if (titles.examTitle !== undefined) {
+      await StorageService.set(
+        EXAM_CALENDAR_TITLE_KEY,
+        normalizeCalendarTitle(titles.examTitle, DEDICATED_EXAM_CALENDAR_TITLE)
+      );
+    }
+  }
+
+  /** 读取被取消勾选的课程标识集合（默认空集 = 全部导入） */
+  static async getExcludedCourseKeys(): Promise<string[]> {
+    const v = await StorageService.get<string[]>(EXCLUDED_COURSE_KEYS_KEY);
+    return Array.isArray(v) ? v.filter((k) => typeof k === 'string') : [];
+  }
+
+  /** 保存被取消勾选的课程标识集合 */
+  static async setExcludedCourseKeys(keys: string[]): Promise<void> {
+    await StorageService.set(EXCLUDED_COURSE_KEYS_KEY, Array.from(new Set(keys)));
+  }
+
   /** 在日历列表中按标题查找专用日历（纯函数，可单测） */
   static findCalendarByTitle(
     calendars: Array<{ id: string; title: string }>,
@@ -91,18 +213,47 @@ export class CalendarSyncService {
    */
   private static async getOrCreateDedicatedCalendar(
     title: string,
-    color: string
-  ): Promise<string | null> {
+    color: string,
+    alsoCleanupTitles: string[] = []
+  ): Promise<{ writeId: string | null; cleanupIds: string[] }> {
     try {
       const { result } = await CapacitorCalendar.requestFullCalendarAccess();
-      if (result !== 'granted') return null;
+      if (result !== 'granted') return { writeId: null, cleanupIds: [] };
       const { result: calendars } = await CapacitorCalendar.listCalendars();
+      // 清理范围同时认新名与旧名（改名前写入旧日历的事件也要清掉；
+      // 备注标记不变本已覆盖，这里再按日历归属兜底）。旧日历本身不删除。
+      const cleanupIds = Array.from(
+        new Set(
+          [title, ...alsoCleanupTitles]
+            .map((t) => this.findCalendarByTitle(calendars, t))
+            .filter((id): id is string => !!id)
+        )
+      );
       const existing = this.findCalendarByTitle(calendars, title);
-      if (existing) return existing;
+      if (existing) return { writeId: existing, cleanupIds };
       const { result: id } = await CapacitorCalendar.createCalendar({ title, color });
-      return id || null;
+      if (id) cleanupIds.push(id);
+      return { writeId: id || null, cleanupIds };
     } catch {
-      return null;
+      return { writeId: null, cleanupIds: [] };
+    }
+  }
+
+  /** 按标题查找已存在的日历 id 集合（不创建；权限被拒返回空集） */
+  private static async findExistingCalendarIds(titles: string[]): Promise<string[]> {
+    try {
+      const { result } = await CapacitorCalendar.requestFullCalendarAccess();
+      if (result !== 'granted') return [];
+      const { result: calendars } = await CapacitorCalendar.listCalendars();
+      return Array.from(
+        new Set(
+          titles
+            .map((t) => this.findCalendarByTitle(calendars, t))
+            .filter((id): id is string => !!id)
+        )
+      );
+    } catch {
+      return [];
     }
   }
 
@@ -153,14 +304,21 @@ export class CalendarSyncService {
   static selectStaleEventIds(
     events: Array<{ id: string; description?: string; calendarId?: string }>,
     marker: string,
-    dedicatedCalendarId?: string | null
+    dedicatedCalendarId?: string | string[] | null
   ): string[] {
+    const calendarIds = new Set(
+      (Array.isArray(dedicatedCalendarId)
+        ? dedicatedCalendarId
+        : dedicatedCalendarId
+          ? [dedicatedCalendarId]
+          : []
+      ).filter(Boolean)
+    );
     const ids: string[] = [];
     for (const ev of events) {
       if (!ev.id) continue;
       const byMarker = (ev.description || '').startsWith(marker);
-      const byCalendar =
-        !!dedicatedCalendarId && ev.calendarId === dedicatedCalendarId;
+      const byCalendar = !!ev.calendarId && calendarIds.has(ev.calendarId);
       if (byMarker || byCalendar) ids.push(ev.id);
     }
     return Array.from(new Set(ids));
@@ -177,7 +335,7 @@ export class CalendarSyncService {
     recordedIds: string[],
     rangeStart: number,
     rangeEnd: number,
-    dedicatedCalendarId?: string | null
+    dedicatedCalendarId?: string | string[] | null
   ): Promise<void> {
     const ids = new Set<string>(recordedIds);
     try {
@@ -286,7 +444,11 @@ export class CalendarSyncService {
   static async syncCourses(
     courses: Course[],
     termStartDate: string,
-    options: { useDedicatedCalendar?: boolean; courseAlertMinutes?: number } = {}
+    options: {
+      useDedicatedCalendar?: boolean;
+      courseAlertMinutes?: number;
+      calendarTitle?: string;
+    } = {}
   ): Promise<{ created: number; failed: number }> {
     if (!this.isNativeSyncSupported()) {
       throw new Error('系统日历同步仅在 App 内可用，当前环境请使用 .ics 导出');
@@ -295,14 +457,22 @@ export class CalendarSyncService {
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
 
-    const calendarId = options.useDedicatedCalendar
+    const courseTitle = normalizeCalendarTitle(
+      options.calendarTitle ?? (await this.getCalendarTitles()).courseTitle,
+      DEDICATED_COURSE_CALENDAR_TITLE
+    );
+    const dedicated = options.useDedicatedCalendar
       ? await this.getOrCreateDedicatedCalendar(
-          DEDICATED_COURSE_CALENDAR_TITLE,
-          DEDICATED_COURSE_CALENDAR_COLOR
+          courseTitle,
+          DEDICATED_COURSE_CALENDAR_COLOR,
+          [DEDICATED_COURSE_CALENDAR_TITLE]
         )
-      : null;
+      : { writeId: null, cleanupIds: [] as string[] };
+    const calendarId = dedicated.writeId;
 
-    // 清理旧课程事件：本地记录 ID + 扫描标记/专用日历（防重装后重复）
+    // 清理旧课程事件：本地记录 ID + 扫描标记/专用日历（防重装后重复；
+    // 改名后旧日历事件靠备注标记 + 旧名日历归属一并清掉，被取消勾选
+    // 课程的旧事件同理清除）。旧日历本身不删除，由用户在系统日历管理。
     const termStartMs = new Date(termStartDate + 'T00:00:00').getTime();
     const anchor = Number.isFinite(termStartMs) ? termStartMs : Date.now();
     await this.cleanupStaleEvents(
@@ -310,7 +480,7 @@ export class CalendarSyncService {
       record.courseEventIds,
       anchor - 370 * 24 * 3600 * 1000,
       anchor + 370 * 24 * 3600 * 1000,
-      calendarId
+      dedicated.cleanupIds
     );
 
     const occurrences = expandCourseOccurrences(courses, termStartDate);
@@ -349,7 +519,7 @@ export class CalendarSyncService {
    */
   static async syncExams(
     exams: ExamSchedule[],
-    options: { useDedicatedCalendar?: boolean } = {}
+    options: { useDedicatedCalendar?: boolean; calendarTitle?: string } = {}
   ): Promise<{ created: number; skipped: number; failed: number }> {
     if (!this.isNativeSyncSupported()) {
       throw new Error('系统日历同步仅在 App 内可用，当前环境请使用 .ics 导出');
@@ -358,19 +528,25 @@ export class CalendarSyncService {
 
     const record = (await this.getSyncRecord()) ?? emptyRecord();
 
-    const calendarId = options.useDedicatedCalendar
+    const examTitle = normalizeCalendarTitle(
+      options.calendarTitle ?? (await this.getCalendarTitles()).examTitle,
+      DEDICATED_EXAM_CALENDAR_TITLE
+    );
+    const dedicated = options.useDedicatedCalendar
       ? await this.getOrCreateDedicatedCalendar(
-          DEDICATED_EXAM_CALENDAR_TITLE,
-          DEDICATED_EXAM_CALENDAR_COLOR
+          examTitle,
+          DEDICATED_EXAM_CALENDAR_COLOR,
+          [DEDICATED_EXAM_CALENDAR_TITLE]
         )
-      : null;
+      : { writeId: null, cleanupIds: [] as string[] };
+    const calendarId = dedicated.writeId;
 
     await this.cleanupStaleEvents(
       'TJLoader 考试',
       record.examEventIds,
       Date.now() - 370 * 24 * 3600 * 1000,
       Date.now() + 370 * 24 * 3600 * 1000,
-      calendarId
+      dedicated.cleanupIds
     );
 
     const createdIds: string[] = [];
@@ -409,8 +585,13 @@ export class CalendarSyncService {
     const ids = record ? [...record.courseEventIds, ...record.examEventIds] : [];
     if (this.isNativeSyncSupported()) {
       const now = Date.now();
-      await this.cleanupStaleEvents('TJLoader 课程', ids, now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000);
-      await this.cleanupStaleEvents('TJLoader 考试', [], now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000);
+      const titles = await this.getCalendarTitles();
+      const [courseCalIds, examCalIds] = await Promise.all([
+        this.findExistingCalendarIds([titles.courseTitle, DEDICATED_COURSE_CALENDAR_TITLE]),
+        this.findExistingCalendarIds([titles.examTitle, DEDICATED_EXAM_CALENDAR_TITLE]),
+      ]);
+      await this.cleanupStaleEvents('TJLoader 课程', ids, now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000, courseCalIds);
+      await this.cleanupStaleEvents('TJLoader 考试', [], now - 370 * 24 * 3600 * 1000, now + 370 * 24 * 3600 * 1000, examCalIds);
     }
     await StorageService.remove(SYNC_RECORD_KEY);
     return { deleted: ids.length };
