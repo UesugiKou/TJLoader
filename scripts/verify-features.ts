@@ -850,12 +850,16 @@ async function testFeatures() {
     tabsPageSrc.indexOf('tab="services"') < tabsPageSrc.indexOf('tab="settings"') &&
     !tabsPageSrc.includes('tab="catalog"'));
   const campusServicesSrc = readFileSync(resolve(process.cwd(), 'src/views/CampusServicesView.vue'), 'utf-8');
-  check('接线：服务目录分类筛选为弹层平铺多选，无横向滚动 chips 行',
-    campusServicesSrc.includes('showFilterModal') &&
+  check('接线：服务目录分类筛选为页面内展开平铺多选，无全屏弹层与横向滚动 chips 行',
+    campusServicesSrc.includes('showFilterPanel') &&
+    !campusServicesSrc.includes('showFilterModal') &&
     campusServicesSrc.includes('selectedCategories') &&
     campusServicesSrc.includes('visibleCategories') &&
     !campusServicesSrc.includes('category-chips-bar') &&
     !campusServicesSrc.includes('selectedCategory.value'));
+  const gradesFilterSrc = readFileSync(resolve(process.cwd(), 'src/views/GradesView.vue'), 'utf-8');
+  check('接线：成绩筛选为页面内展开，无全屏弹层',
+    gradesFilterSrc.includes('showFilterPanel') && !gradesFilterSrc.includes('showFilterModal'));
   check('接线：课表/考试右上角功能一致且无空教室入口',
     scheduleViewSrc.includes("activeSegment === 'schedule' ? handleRefreshSchedule() : handleRefreshExams()") &&
     scheduleViewSrc.includes('openExportModal') &&

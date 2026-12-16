@@ -128,6 +128,14 @@ export const TONGJI1_ENDPOINTS = {
    * 同服务另有 queryMyGrades（/myGrades 页用），JS 层面除调用页外无可见区别，需登录实调比较。
    */
   studentGradesReal: '/api/scoremanagementservice/scoreGrades/getMyGrades',
+  /**
+   * 特殊分类字典（2026-12-16 前端 chunk 580 逆向确认，/myGrades 页）：
+   * GET /api/scoremanagementservice/studentScoreBk/queryCourseTag?studentId=<uid>，
+   * 返回有序数组 [{id, shortName, ...}]；成绩行 courseLabName 形态为
+   * 「方向名[代码,代码…]」，官网按 id 匹配字典、序号=数组下标+1 显示圈号，
+   * 图例即字典 shortName 顺序。代码与序号不直等（实测 41/121/124 等），必须查字典。
+   */
+  courseTag: '/api/scoremanagementservice/studentScoreBk/queryCourseTag',
   /** 成绩汇总统计（GET，无请求体；返回按学期分组的学分/门数数组）。 */
   studentGradesStats: '/api/scoremanagementservice/studentScoreQuery/countStudentScore',
   /**
@@ -1654,7 +1662,17 @@ export class Tongji1SystemParser extends BaseCampusParser {
    * 1. 优先解析 `/oldStysteMyGrades` 服务端表格结构 (`termGroups` 分组 + `summary` 或 HTML 表格)；
    * 2. 保留对 [UNVERIFIED] scoremanagementservice JSON 猜测格式（`term` / `creditInfo`）的兼容。
    */
-  async parseGrades(rawData: string | object): Promise<Grade[]> {
+  async parseGrades(
+    rawData: string | object,
+    courseTags?: Array<{ id?: unknown; shortName?: unknown }>
+  ): Promise<Grade[]> {
+    // 特殊分类字典：代码 id → shortName（官网 queryCourseTag 同法，见 courseTag 端点注释）
+    const tagNameByCode = new Map<string, string>();
+    for (const tag of courseTags ?? []) {
+      const code = this.cleanText(String(tag?.id ?? ''));
+      const shortName = this.cleanText(String(tag?.shortName ?? ''));
+      if (code && shortName) tagNameByCode.set(code, shortName);
+    }
     if (this.isHtmlDocument(rawData)) {
       this.assertNotCasLoginHtml(rawData);
       return this.parseGradesHtml(rawData).grades;
@@ -1741,8 +1759,10 @@ export class Tongji1SystemParser extends BaseCampusParser {
         '12': '“四史”类课程',
       };
       const labelCode = this.cleanText(String(item.courseLabel ?? ''));
-      // 1 系统成绩表该列形态为「方向名（②⑧⑦⑨⑪）」：publicCoursesName 方向名后
-      // 括号内带特殊分类圈号，一门课可带多个。拆方向名与圈号列表分别筛选。
+      // 真实形态（2026-12-16 真机截图 + 前端 chunk 580 逆向）：courseLabName 为
+      // 「方向名[代码,代码…]」，方括号内是特殊分类代码（实测 2/4/41/121/124/126 等），
+      // 官网查 queryCourseTag 字典按 id→序号（下标+1）显示圈号、图例为 shortName。
+      // 代码经字典映射为类型名；字典缺失/未命中时丢弃代码，绝不把代码串当类别展示。
       const CIRCLED_TO_CODE: Record<string, string> = {
         '①': '1', '②': '2', '③': '3', '④': '4', '⑤': '5', '⑥': '6',
         '⑦': '7', '⑧': '8', '⑨': '9', '⑩': '10', '⑪': '11', '⑫': '12',
@@ -1752,22 +1772,40 @@ export class Tongji1SystemParser extends BaseCampusParser {
         if (name && !specialCategories.includes(name)) specialCategories.push(name);
       };
       pushSpecial(SPECIAL_CATEGORY_LEGEND[labelCode]);
-      for (const text of [publicTypeName ?? '', ...categoryTexts]) {
+      const rawCategoryTexts = [
+        publicTypeName ?? '',
+        ...[item.courseCategory, item.courseCategoryName, item.courseLabName, item.courseLabelName, item.courseTypeI18n]
+          .map((v) => this.cleanText(String(v ?? '')))
+          .filter(Boolean),
+      ];
+      for (const text of rawCategoryTexts) {
+        for (const bracket of text.matchAll(/\[([^\]]*)\]/g)) {
+          for (const code of bracket[1].split(',')) {
+            pushSpecial(tagNameByCode.get(code.trim()));
+          }
+        }
         for (const ch of text) {
           if (CIRCLED_TO_CODE[ch]) pushSpecial(SPECIAL_CATEGORY_LEGEND[CIRCLED_TO_CODE[ch]]);
         }
       }
-      const courseCategory =
-        specialCategories[0] ??
-        categoryTexts.find(
-          (v) => v !== type && !/^(专业|通识|公共)?(必修|选修|限选|任选|公选)$/.test(v)
-        ) ??
-        undefined;
-      // 选修类型（通识选修四方向）：publicCoursesName 去掉圈号括号后的方向名优先，
+      // 选修类型（通识选修四方向）：publicCoursesName 去掉括号后缀后的方向名优先，
       // 其次比「选修」更具体的性质文本。
       const directionName = (publicTypeName ?? '')
-        .replace(/[（(][^）)]*[）)]\s*$/, '')
+        .replace(/(\[[^\]]*\]|[（(][^）)]*[）)])\s*$/, '')
         .trim();
+      // 类别原文去掉方括号代码串；方向名本身是选修类型、不是课程类别，不进类别选项。
+      const strippedCategoryTexts = categoryTexts
+        .map((v) => v.replace(/\[[^\]]*\]\s*$/, '').trim())
+        .filter(Boolean);
+      const courseCategory =
+        specialCategories[0] ??
+        strippedCategoryTexts.find(
+          (v) =>
+            v !== type &&
+            v !== directionName &&
+            !/^(专业|通识|公共)?(必修|选修|限选|任选|公选)$/.test(v)
+        ) ??
+        undefined;
       const electiveType =
         type === '选修'
           ? (directionName && directionName !== '选修' ? directionName : undefined) ??

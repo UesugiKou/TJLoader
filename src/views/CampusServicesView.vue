@@ -49,9 +49,9 @@
           ></ion-searchbar>
         </ion-toolbar>
 
-        <!-- 分类筛选入口：点击展开弹层平铺全部类别多选 -->
+        <!-- 分类筛选入口：点击在列表上方展开筛选区 -->
         <div class="filter-entry-bar">
-          <ion-button size="small" fill="outline" @click="showFilterModal = true">
+          <ion-button size="small" fill="outline" @click="showFilterPanel = !showFilterPanel">
             <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
             筛选{{ selectedCategories.length > 0 ? `（${selectedCategories.length}）` : '' }}
           </ion-button>
@@ -122,6 +122,29 @@
 
       <!-- 校内服务全量目录 -->
       <template v-else>
+        <!-- 分类筛选区：页面内展开，点选后列表实时更新 -->
+        <div v-if="showFilterPanel" class="filter-panel">
+          <div class="filter-chips-row">
+            <ion-chip
+              v-for="cat in visibleCategories"
+              :key="cat.name"
+              :color="isCategorySelected(cat.name) ? 'primary' : 'medium'"
+              :outline="!isCategorySelected(cat.name)"
+              @click="toggleCategory(cat.name)"
+            >
+              {{ cat.name }} ({{ cat.count }})
+            </ion-chip>
+          </div>
+          <ion-button
+            v-if="selectedCategories.length > 0"
+            size="small"
+            fill="clear"
+            @click="clearCategories"
+          >
+            清除全部
+          </ion-button>
+        </div>
+
         <!-- 筛选重置栏（仅存在筛选条件时显示） -->
         <div v-if="hasActiveFilters" class="catalog-info-bar">
           <div class="info-left">
@@ -198,42 +221,6 @@
         @dismiss="showLibrarySpace = false"
       />
 
-      <!-- 分类筛选弹层：全部类别平铺多选，计数随来源/搜索联动 -->
-      <ion-modal :is-open="showFilterModal" @didDismiss="showFilterModal = false">
-        <ion-header>
-          <ion-toolbar color="primary">
-            <ion-title>筛选</ion-title>
-            <ion-buttons slot="end">
-              <ion-button @click="showFilterModal = false">完成</ion-button>
-            </ion-buttons>
-          </ion-toolbar>
-        </ion-header>
-        <ion-content class="ion-padding">
-          <div class="filter-category">
-            <h4>分类</h4>
-            <div class="filter-chips-row">
-              <ion-chip
-                v-for="cat in visibleCategories"
-                :key="cat.name"
-                :color="isCategorySelected(cat.name) ? 'primary' : 'medium'"
-                :outline="!isCategorySelected(cat.name)"
-                @click="toggleCategory(cat.name)"
-              >
-                {{ cat.name }} ({{ cat.count }})
-              </ion-chip>
-            </div>
-          </div>
-          <ion-button
-            expand="block"
-            fill="outline"
-            class="ion-margin-top"
-            :disabled="selectedCategories.length === 0"
-            @click="clearCategories"
-          >
-            清除全部
-          </ion-button>
-        </ion-content>
-      </ion-modal>
 
       <ion-toast
         :is-open="showToast"
@@ -269,7 +256,6 @@ import {
   IonNote,
   IonBadge,
   IonToast,
-  IonModal,
 } from '@ionic/vue';
 import {
   schoolOutline,
@@ -349,7 +335,7 @@ const systemStats = stats.bySystem;
 const selectedSystem = ref<CampusSourceSystem | 'all'>('all');
 /** 已选分类（多选并集）；为空等价全部分类 */
 const selectedCategories = ref<string[]>([]);
-const showFilterModal = ref(false);
+const showFilterPanel = ref(false);
 const searchQuery = ref<string>('');
 
 const showToast = ref(false);
@@ -618,6 +604,10 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 .filter-category h4 {
   margin: 16px 0 4px;
   font-size: 14px;
+}
+
+.filter-panel {
+  padding: 12px 14px 0;
 }
 
 .filter-chips-row {

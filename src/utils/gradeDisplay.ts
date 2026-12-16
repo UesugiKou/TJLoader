@@ -65,14 +65,16 @@ export function formatGradeMeta(grade: Grade): string {
   }
   for (const special of grade.specialCategories ?? []) push(special);
 
-  const categoryBase = (grade.courseCategory ?? '').replace(/（.*）|\(.*\)$/, '').trim();
+  const categoryText = (grade.courseCategory ?? '').replace(/\[[^\]]*\]\s*$/, '').trim();
+  const categoryBase = categoryText.replace(/（.*）|\(.*\)$/, '').trim();
   if (
     categoryBase &&
     categoryBase !== grade.name &&
     !grade.name.startsWith(categoryBase) &&
-    categoryBase !== (grade.type ?? '').trim()
+    categoryBase !== (grade.type ?? '').trim() &&
+    categoryText !== (grade.electiveType ?? '').trim()
   ) {
-    push(grade.courseCategory);
+    push(categoryText);
   }
 
   push(`${grade.credits} 学分`);
@@ -131,14 +133,24 @@ export function classifyGradeNature(grade: Grade): 'required' | 'elective' | nul
   return null;
 }
 
+/** 课程类别聚合项：序号类型名含「精品」→ 精品课程，含「艺术」→ 艺术类课程。 */
+export const GRADE_CATEGORY_AGGREGATES = ['精品课程', '艺术类课程'] as const;
+
 /**
  * 课程类别筛选值列表：特殊分类（一门课可多个）优先，
- * 无特殊分类时用类别原文（精品课等）。
+ * 无特殊分类时用类别原文。命中序号类型时附带聚合项（精品课程/艺术类课程），
+ * 计数按课程去重（同一门课多个精品类只计一次）。
+ * 旧缓存类别原文可能带方括号代码串，剥掉不展示。
  */
 export function gradeCategoryValues(grade: Grade): string[] {
   const specials = (grade.specialCategories ?? []).map((v) => v.trim()).filter(Boolean);
-  if (specials.length > 0) return [...new Set(specials)];
-  const text = (grade.courseCategory ?? '').trim();
+  if (specials.length > 0) {
+    const values = [...new Set(specials)];
+    if (values.some((v) => v.includes('精品'))) values.push('精品课程');
+    if (values.some((v) => v.includes('艺术'))) values.push('艺术类课程');
+    return values;
+  }
+  const text = (grade.courseCategory ?? '').replace(/\[[^\]]*\]\s*$/, '').trim();
   return text ? [text] : [];
 }
 

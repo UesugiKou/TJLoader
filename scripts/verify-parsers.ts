@@ -1007,23 +1007,32 @@ async function runTests() {
         termName: '2025-2026学年第一学期',
         creditInfo: [
           { courseName: '测试课程壬', courseCode: 'T1009', credit: 2, score: '优', gradePoint: 5, isPass: 1, publicCoursesType: 'bx', publicCoursesName: '必修', courseLabel: '1', courseType: '946' },
-          { courseName: '测试课程癸', courseCode: 'T1010', credit: 2, score: '良', gradePoint: 4, isPass: 1, publicCoursesType: '02', publicCoursesName: '工程能力与创新思维（②⑧）', courseLabel: null, courseType: '953' },
-          { courseName: '测试课程子', courseCode: 'T1011', credit: 1, score: '中', gradePoint: 3, isPass: 1, publicCoursesType: '03', publicCoursesName: '人文经典与审美素养（⑦）', courseLabel: '7' },
+          { courseName: '测试课程癸', courseCode: 'T1010', credit: 2, score: '良', gradePoint: 4, isPass: 1, publicCoursesType: '02', publicCoursesName: '工程能力与创新思维', courseLabName: '工程能力与创新思维[2,124]', courseLabel: null, courseType: '953' },
+          { courseName: '测试课程子', courseCode: 'T1011', credit: 1, score: '中', gradePoint: 3, isPass: 1, publicCoursesType: '03', publicCoursesName: '人文经典与审美素养', courseLabName: '人文经典与审美素养[41]', courseLabel: '7' },
+          { courseName: '测试课程丑', courseCode: 'T1012', credit: 1, score: '中', gradePoint: 3, isPass: 1, publicCoursesType: '03', publicCoursesName: '人文经典与审美素养', courseLabName: '人文经典与审美素养[999]', courseLabel: null },
         ],
       }],
     },
-  });
+  }, [
+    { id: 2, shortName: '精品类（核心）' },
+    { id: 124, shortName: '精品类（精品）' },
+    { id: 41, shortName: '艺术类通识' },
+  ]);
   assert(probeShapeGrades[0].type === '必修' && probeShapeGrades[0].courseCategory === '精品类（长青）', `bx 必修+①精品类（长青），实际: ${probeShapeGrades[0].type}/${probeShapeGrades[0].courseCategory}`);
   assert(probeShapeGrades[1].type === '选修' && probeShapeGrades[1].electiveType === '工程能力与创新思维', `选修子类型取 publicCoursesName，实际: ${probeShapeGrades[1].type}/${probeShapeGrades[1].electiveType}`);
   assert(probeShapeGrades[2].courseCategory === '艺术类通识', `⑦艺术类通识，实际: ${probeShapeGrades[2].courseCategory}`);
   const probeCounts = countGradeFilters(probeShapeGrades);
-  assert(probeCounts.required === 1 && probeCounts.elective === 2, '探针形态必修/选修计数');
+  assert(probeCounts.required === 1 && probeCounts.elective === 3, '探针形态必修/选修计数');
   assert(probeCounts.category['精品类（长青）'] === 1 && probeCounts.category['艺术类通识'] === 1, '特殊分类动态计数');
-  assert(probeCounts.category['精品类（核心）'] === 1 && probeCounts.category['精品类（精品）'] === 1, '方向名括号圈号拆出多个特殊分类');
-  assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品类（精品）'], electiveType: [] }).length === 1, '按圈号特殊分类筛选');
-  assert(probeCounts.electiveType['工程能力与创新思维'] === 1 && probeCounts.electiveType['人文经典与审美素养'] === 1, '选修类型动态计数');
+  assert(probeCounts.category['精品类（核心）'] === 1 && probeCounts.category['精品类（精品）'] === 1, '方括号代码经字典拆出多个特殊分类');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品类（精品）'], electiveType: [] }).length === 1, '按字典特殊分类筛选');
+  assert(probeCounts.category['精品课程'] === 2 && probeCounts.category['艺术类课程'] === 1, '精品课程/艺术类课程聚合计数按课程去重');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品课程'], electiveType: [] }).length === 2, '按精品课程聚合筛选');
+  assert(!Object.keys(probeCounts.category).some((k) => k.includes('[') || k.includes('999')), '类别选项无代码串、未命中代码丢弃');
+  assert(probeShapeGrades[3].courseCategory === undefined, '方向名不进课程类别');
+  assert(probeCounts.electiveType['工程能力与创新思维'] === 1 && probeCounts.electiveType['人文经典与审美素养'] === 2, '选修类型动态计数');
   assert(filterGrades(probeShapeGrades, { status: [], nature: [], category: ['精品类（长青）'], electiveType: [] }).length === 1, '按特殊分类筛选');
-  assert(filterGrades(probeShapeGrades, { status: [], nature: ['elective'], category: [], electiveType: ['人文经典与审美素养'] }).length === 1, '选修+选修类型交集筛选');
+  assert(filterGrades(probeShapeGrades, { status: [], nature: ['elective'], category: [], electiveType: ['人文经典与审美素养'] }).length === 2, '选修+选修类型交集筛选');
   // 空教室其他校区归组：其他/其它楼与未知校区归其他校区，排序在三校区之后
   assert(effectiveCampus('沪西校区', '其他') === OTHER_CAMPUS, '其他楼归其他校区');
   assert(effectiveCampus('四平路校区', '其它') === OTHER_CAMPUS, '其它楼归其他校区');

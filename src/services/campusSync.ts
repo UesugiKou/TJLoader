@@ -478,7 +478,21 @@ export class CampusSyncService {
           `成绩接口返回异常状态码 (${res.status})${serverMsg ? `：${serverMsg}` : ''}`
         );
       }
-      const grades = await parser.parseGrades(res.data);
+      // 特殊分类字典（官网同法）：courseLabName 方括号代码经 queryCourseTag 映射类型名；
+      // 拉取失败不阻断成绩同步，类别退化为仅 courseLabel 图例映射。
+      let courseTags: Array<{ id?: unknown; shortName?: unknown }> | undefined;
+      try {
+        const tagUrl = `${TONGJI1_ENDPOINTS.baseUrl}${TONGJI1_ENDPOINTS.courseTag}`;
+        const tagRes = await this.getWithApiSessionRetry(tagUrl, { studentId: uid });
+        const tagData = (tagRes.data as { data?: unknown })?.data;
+        if (tagRes.status === 200 && Array.isArray(tagData)) {
+          courseTags = tagData as Array<{ id?: unknown; shortName?: unknown }>;
+        }
+        recordSyncDiag('fetch-成绩', `queryCourseTag -> status=${tagRes.status} tags=${courseTags?.length ?? 0}`);
+      } catch (tagErr) {
+        recordSyncDiag('fetch-成绩', `queryCourseTag 失败（不阻断）：${tagErr instanceof Error ? tagErr.message : String(tagErr)}`);
+      }
+      const grades = await parser.parseGrades(res.data, courseTags);
       const reportSummary = parser.parseGradesSummary(res.data);
       recordSyncDiag('parse-成绩', `grades=${grades.length} terms=${reportSummary.termSummaries.length}`);
       return { grades, reportSummary };

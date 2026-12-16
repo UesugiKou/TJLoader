@@ -139,7 +139,7 @@
           </div>
 
           <div class="filter-entry-row">
-            <ion-button size="small" fill="outline" @click="showFilterModal = true">
+            <ion-button size="small" fill="outline" @click="showFilterPanel = !showFilterPanel">
               <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
               筛选{{ selectedFilterCount > 0 ? `（${selectedFilterCount}）` : '' }}
             </ion-button>
@@ -159,6 +159,25 @@
               @click="clearFilters"
             >
               清除
+            </ion-button>
+          </div>
+          <div v-if="showFilterPanel" class="filter-panel">
+            <div v-for="category in filterCategories" :key="category.key" class="filter-category">
+              <h4>{{ category.label }}</h4>
+              <div class="filter-chips-row">
+                <ion-chip
+                  v-for="option in category.options"
+                  :key="option.key"
+                  :color="isFilterSelected(category.key, option.key) ? 'primary' : 'medium'"
+                  :outline="!isFilterSelected(category.key, option.key)"
+                  @click="toggleFilterOption(category.key, option.key)"
+                >
+                  {{ option.label }} ({{ option.count }})
+                </ion-chip>
+              </div>
+            </div>
+            <ion-button v-if="selectedFilterCount > 0" size="small" fill="clear" @click="clearFilters">
+              清除全部
             </ion-button>
           </div>
         </div>
@@ -237,35 +256,6 @@
           </section>
         </div>
       </template>
-      <ion-modal :is-open="showFilterModal" @didDismiss="showFilterModal = false">
-        <ion-header>
-          <ion-toolbar color="primary">
-            <ion-title>筛选</ion-title>
-            <ion-buttons slot="end">
-              <ion-button @click="showFilterModal = false">完成</ion-button>
-            </ion-buttons>
-          </ion-toolbar>
-        </ion-header>
-        <ion-content class="ion-padding">
-          <div v-for="category in filterCategories" :key="category.key" class="filter-category">
-            <h4>{{ category.label }}</h4>
-            <div class="filter-chips-row">
-              <ion-chip
-                v-for="option in category.options"
-                :key="option.key"
-                :color="isFilterSelected(category.key, option.key) ? 'primary' : 'medium'"
-                :outline="!isFilterSelected(category.key, option.key)"
-                @click="toggleFilterOption(category.key, option.key)"
-              >
-                {{ option.label }} ({{ option.count }})
-              </ion-chip>
-            </div>
-          </div>
-          <ion-button expand="block" fill="outline" class="ion-margin-top" @click="clearFilters">
-            清除全部
-          </ion-button>
-        </ion-content>
-      </ion-modal>
     </ion-content>
   </ion-page>
 </template>
@@ -287,7 +277,6 @@ import {
   IonSelectOption,
   IonChip,
   IonBadge,
-  IonModal,
   IonRefresher,
   IonRefresherContent,
 } from '@ionic/vue';
@@ -314,7 +303,7 @@ import GpaCalculator from '@/components/grades/GpaCalculator.vue';
 const gradesStore = useGradesStore();
 
 const sortBy = ref<GradeSortKey>('serial');
-const showFilterModal = ref(false);
+const showFilterPanel = ref(false);
 const filterSelection = ref<GradeFilterSelection>(emptyGradeFilterSelection());
 
 type FilterCategoryKey = keyof GradeFilterSelection;
@@ -659,6 +648,10 @@ const handlePullRefresh = async (event: CustomEvent) => {
   margin-top: 8px;
   flex-wrap: wrap;
   align-items: center;
+}
+
+.filter-panel {
+  padding: 0;
 }
 
 .filter-chips-row {
