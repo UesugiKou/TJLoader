@@ -581,7 +581,7 @@
           <ion-list lines="inset">
             <ion-item>
               <ion-label position="stacked">学期第 1 周周一日期 (基准对齐)</ion-label>
-              <ion-input v-model="exportTermStartDate" placeholder="例如: 2026-09-07"></ion-input>
+              <ion-input v-model="exportTermStartDate" placeholder="例如: 2026-09-14"></ion-input>
             </ion-item>
             <ion-item>
               <ion-label position="stacked">日历名称</ion-label>
@@ -877,7 +877,16 @@ const assessmentCount = computed(
 // 弹窗与详情状态
 const selectedCourse = ref<Course | null>(null);
 const showExportModal = ref(false);
-const exportTermStartDate = ref('2026-09-07');
+// 导出/日历同步/提醒展开用的学期第 1 周周一：必须与应用内周次推算同源
+// （scheduleStore.termStartDate，来自服务端 beginDay）。此前写死 2026-09-07，
+// 比真实第 1 周（2026-09-14）早一周，系统日历里单双周全部反了。
+const exportTermStartDate = ref(scheduleStore.termStartDate);
+watch(
+  () => scheduleStore.termStartDate,
+  (v) => {
+    exportTermStartDate.value = v;
+  }
+);
 const exportCalendarName = ref('同济大学课程表');
 // 是否写入专用日历（TJLoader 课表 / TJLoader 考试），默认关闭；开启后首次同步会申请完整日历权限
 const useDedicatedCalendar = ref(false);

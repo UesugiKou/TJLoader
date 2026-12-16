@@ -574,6 +574,10 @@ async function testFeatures() {
     tabsSrc.includes('recordAutoSyncAttempt') && tabsSrc.includes('recordAutoSyncSuccess'));
   const scheduleViewSrc = readFileSync(resolve(process.cwd(), 'src/views/ScheduleView.vue'), 'utf-8');
   const gradesViewSrc = readFileSync(resolve(process.cwd(), 'src/views/GradesView.vue'), 'utf-8');
+  check('接线：导出/日历同步起始日与应用内同源（防单双周反一周）',
+    scheduleViewSrc.includes('ref(scheduleStore.termStartDate)') &&
+    /watch\(\s*\(\) => scheduleStore\.termStartDate/.test(scheduleViewSrc) &&
+    !scheduleViewSrc.includes("ref('2026-09-07')"));
   check('接线：手动刷新/下拉刷新不查自动同步节流',
     !scheduleViewSrc.includes('shouldAutoSync') && !gradesViewSrc.includes('shouldAutoSync') &&
     scheduleViewSrc.includes('refreshFromParser') && gradesViewSrc.includes('refreshFromParser'));

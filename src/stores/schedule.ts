@@ -14,12 +14,12 @@ const CACHE_KEY_COURSES_BY_TERM = 'cached_courses_by_term';
 const CACHE_KEY_SELECTED_TERM = 'cached_schedule_selected_term';
 /** 课表缓存更新时间戳（功能 3：缓存优先标注）。 */
 const CACHE_KEY_SCHEDULE_UPDATED = 'cached_courses_updated_at';
-/** 学期第 1 周周一日期（功能 2：下一节课推算；默认 2026-09-07）。 */
+/** 学期第 1 周周一日期（功能 2：下一节课推算；默认 2026-09-14）。 */
 const CACHE_KEY_TERM_START = 'cached_term_start_date';
 /** 课表缓存结构版本：v2 清理被当前课表污染的历史学期存档（见 loadCachedCourses）。 */
 const CACHE_KEY_SCHEMA_VERSION = 'cached_schedule_schema_version';
 const SCHEDULE_SCHEMA_VERSION = 2;
-export const DEFAULT_TERM_START_DATE = '2026-09-07';
+export const DEFAULT_TERM_START_DATE = '2026-09-14';
 
 function formatParseError(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) {
