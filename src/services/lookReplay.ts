@@ -210,7 +210,8 @@ export function splitTeacherNames(raw: unknown): string[] {
     ...new Set(
       str(raw)
         .split(/[,，、;；/／|]+/)
-        .map((s) => s.trim())
+        // 课表侧教师常带工号括号（如「姓名(17016)」），Look 侧只有姓名，剥掉再比。
+        .map((s) => s.replace(/[（(\[【]\s*\d+\s*[）)\]】]/g, '').replace(/^\d+\s*[-_]/, '').trim())
         .filter(Boolean)
     ),
   ];
@@ -363,8 +364,19 @@ export function parseLookSubs(payload: unknown): LookSub[] {
 
 /* ================= 纯逻辑：匹配 ================= */
 
+const ROMAN_NUMERALS: Record<string, string> = {
+  'Ⅰ': 'i', 'Ⅱ': 'ii', 'Ⅲ': 'iii', 'Ⅳ': 'iv', 'Ⅴ': 'v', 'Ⅵ': 'vi',
+  'Ⅶ': 'vii', 'Ⅷ': 'viii', 'Ⅸ': 'ix', 'Ⅹ': 'x', 'Ⅺ': 'xi', 'Ⅻ': 'xii',
+  'ⅰ': 'i', 'ⅱ': 'ii', 'ⅲ': 'iii', 'ⅳ': 'iv', 'ⅴ': 'v', 'ⅵ': 'vi',
+  'ⅶ': 'vii', 'ⅷ': 'viii', 'ⅸ': 'ix', 'ⅹ': 'x', 'ⅺ': 'xi', 'ⅻ': 'xii',
+};
+
 export function normalizeCourseName(name: unknown): string {
   return str(name)
+    // 全角字母/数字折半角（课表与 Look 两侧形态可能不一致）
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    // 罗马数字单字折字母（如课表「…I」与 Look「…Ⅰ」）
+    .replace(/[Ⅰ-Ⅻⅰ-ⅻ]/g, (c) => ROMAN_NUMERALS[c] ?? c)
     .replace(/\s+/g, '')
     .replace(/（/g, '(')
     .replace(/）/g, ')')
@@ -472,7 +484,9 @@ export function matchLookCourse(
     if (byTerm.length > 0) candidates = byTerm;
   }
   const courseTeachers = splitTeacherNames(course.teacher).filter((t) => t && t !== '待定教师');
-  if (courseTeachers.length > 0 && candidates.some((l) => l.teachers.length > 0)) {
+  // 教师只用于在多个同名候选间消歧：唯一候选时教师形态对不上
+  // （工号括号、代课教师等）不应误杀，否则整门课降级首页。
+  if (candidates.length > 1 && courseTeachers.length > 0 && candidates.some((l) => l.teachers.length > 0)) {
     candidates = candidates.filter(
       (l) => l.teachers.length === 0 || teachersMatch(courseTeachers, l.teachers)
     );
@@ -864,14 +878,20 @@ export class LookReplayService {
       );
     }
     const courses: LookCourse[] = [];
+    const seenIds = new Set<string>();
     const pageSize = 100;
-    for (let page = 1; page <= 10; page++) {
+    // 服务端可能封顶实际每页条数（请求 100 只回更少），不能以
+    // batch<pageSize 判末页，否则课程多时只拿到第一页、后面的课全匹配不到。
+    // 改为：空页或整页无新 id（服务端忽略 page 参数）时停。
+    for (let page = 1; page <= 20; page++) {
       const payload = await this.lookGet(
         `/vlabpassportapi/v1/account-profile/course?page=${page}&pageSize=${pageSize}`
       );
       const batch = parseLookCourses(payload);
-      courses.push(...batch);
-      if (batch.length < pageSize) break;
+      const fresh = batch.filter((c) => !seenIds.has(c.id));
+      for (const c of fresh) seenIds.add(c.id);
+      courses.push(...fresh);
+      if (fresh.length === 0) break;
     }
     let study: LookStudyRow[] = [];
     try {
@@ -924,7 +944,12 @@ export class LookReplayService {
     let match = this.matchCache.get(cacheKey);
     if (!match) {
       match = matchLookCourse(effectiveCourse, courses, study);
-      this.matchCache.set(cacheKey, match);
+      // 未匹配结果不缓存：课程列表/会话状态变化后下次打开应重试，
+      // 避免一次失败在整个会话内一直降级首页。
+      if (match.lookCourse) this.matchCache.set(cacheKey, match);
+      logger.info(
+        `[Look] 课程匹配 method=${match.method} 同名候选=${match.candidateCount} Look课程总数=${courses.length}`
+      );
     }
     if (!match.lookCourse) {
       return {

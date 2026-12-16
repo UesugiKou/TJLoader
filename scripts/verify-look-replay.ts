@@ -209,6 +209,18 @@ async function main() {
   check('教师对不上不猜测降级', multi.lookCourse === null && multi.candidateCount === 2);
   const none = matchLookCourse(testCourse({ name: '不存在的课程' }), [lookA]);
   check('无同名课程降级', none.lookCourse === null && none.candidateCount === 0);
+  // 回归（2026-12-16）：唯一同名候选不得被教师形态误杀
+  const soleTeacherMismatch = matchLookCourse(testCourse({ teacher: '测试教师丁(000000)' }), [lookA]);
+  check('唯一候选教师对不上仍匹配', soleTeacherMismatch.lookCourse?.id === '90001');
+  const withStaffId = matchLookCourse(testCourse({ teacher: '测试教师甲(000000)' }), [lookA, lookB]);
+  check('教师带工号括号仍可消歧', withStaffId.lookCourse?.id === '90001');
+  check('课程名罗马数字单字折字母', normalizeCourseName('测试课程Ⅰ') === normalizeCourseName('测试课程I'));
+  check('课程名全角字母折半角', normalizeCourseName('测试课程Ｉ') === normalizeCourseName('测试课程I'));
+  const roman = matchLookCourse(
+    testCourse({ name: '测试课程I' }),
+    [{ ...lookA, title: '测试课程Ⅰ' }]
+  );
+  check('罗马数字形态不一致仍匹配', roman.lookCourse?.id === '90001');
   const byCode = matchLookCourse(testCourse({ teacher: '测试教师丁' }), [lookA, lookB], study);
   check(
     '代码精确匹配优先于教师（study kcbh=teachingClassId）',
