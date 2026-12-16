@@ -596,10 +596,4 @@ export class CalendarSyncService {
     await StorageService.remove(SYNC_RECORD_KEY);
     return { deleted: ids.length };
   }
-
-  /** 打开系统日历应用查看（仅原生 App） */
-  static async openSystemCalendar(): Promise<void> {
-    if (!this.isNativeSyncSupported()) return;
-    await CapacitorCalendar.openCalendar({ date: Date.now() });
-  }
 }

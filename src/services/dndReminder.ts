@@ -6,10 +6,8 @@
 * 在 iOS 上仅能检测，无法控制；capacitor-audio-manager 的 setRingerMode/getDndMode 在 iOS
 * 上均不支持）。Android 需 NotificationManager 勿扰权限 + 原生插件才能控制。
 * - 因此不引入新的第三方原生插件（未验证的依赖 + iOS 上本来也做不到），做降级实现：
-* ① 上课开始时发一条本地通知，提醒用户手动开启勿扰（复用 @capacitor/local-notifications，
-* 与课前提醒同一基础设施）；② “打开勿扰设置”按钮尽力直达系统勿扰设置页（iOS 用
-* App-Prefs: 非公开 URL scheme，未来 iOS 版本可能失效；Android 无 JS 可达的直达方式，
-* 只给手动路径）；③ 界面与本注释写清局限。
+* 上课开始时发一条本地通知，提醒用户手动开启勿扰（复用 @capacitor/local-notifications，
+* 与课前提醒同一基础设施）。不提供系统设置跳转与提示（Kou 2026-12-16）。
 */
 import { Capacitor} from '@capacitor/core';
 import { LocalNotifications} from '@capacitor/local-notifications';
@@ -186,32 +184,5 @@ termStartDate: string | Date
 if (!(await this.getEnabled())) return null;
 if (!courses || courses.length === 0) return null;
 return this.scheduleDndReminders(courses, termStartDate);
-}
-
-/**
-* 尽力打开系统勿扰设置页。
-* - iOS：尝试 App-Prefs:root=DO_NOT_DISTURB（非公开 URL scheme，Capacitor WebView 会
-* 交由系统打开；未来 iOS 版本可能失效，失败时无任何提示，需按手动路径操作）。
-* - Android / Web / Electron：JS 无法直达勿扰设置，不尝试，只返回手动路径。
-* 无论如何都返回手动路径，调用方应在界面上同时展示手动路径。
-*/
-static openDndSettings(): { attempted: boolean; manualPath: string} {
-const platform = Capacitor.getPlatform();
-if (platform === 'ios') {
-try {
-const a = document.createElement('a');
-a.href = 'App-Prefs:root=DO_NOT_DISTURB';
-document.body.appendChild(a);
-a.click();
-document.body.removeChild(a);
-return { attempted: true, manualPath: '设置 → 专注模式 → 勿扰模式'};
-} catch {
-return { attempted: false, manualPath: '设置 → 专注模式 → 勿扰模式'};
-}
-}
-if (platform === 'android') {
-return { attempted: false, manualPath: '设置 → 声音和振动 → 勿扰'};
-}
-return { attempted: false, manualPath: '请在系统设置中开启勿扰模式'};
 }
 }

@@ -574,13 +574,9 @@
         </ion-header>
 
         <ion-content class="ion-padding">
-          <div class="export-info">
-            <p>基于 <strong>RFC 5545</strong> 工业标准生成 <code>.ics</code> 日历事件文件，支持导入至 iOS 日历、华为、小米、Google Calendar 等。</p>
-          </div>
-
           <ion-list lines="inset">
             <ion-item>
-              <ion-label position="stacked">学期第 1 周周一日期 (基准对齐)</ion-label>
+              <ion-label position="stacked">学期第 1 周周一</ion-label>
               <ion-input v-model="exportTermStartDate" placeholder="例如: 2026-09-14"></ion-input>
             </ion-item>
             <ion-item>
@@ -595,7 +591,6 @@
               全选
             </ion-button>
           </ion-item-divider>
-          <p class="sync-note">取消勾选的课程不会导入系统日历与课程 .ics（如期中前决定退课）；选择会保存，下次导入沿用，新课程默认勾选。重新同步时会清除被取消课程此前写入的日程。</p>
           <ion-list lines="inset" class="import-course-list">
             <ion-item v-for="group in importGroups" :key="group.key">
               <ion-checkbox
@@ -642,16 +637,15 @@
           </ion-button>
 
           <ion-item-divider class="ion-margin-top">
-            <ion-label>同步到系统日历（App 内）</ion-label>
+            <ion-label>同步到系统日历</ion-label>
           </ion-item-divider>
 
           <div v-if="nativeSyncSupported" class="sync-section">
             <p class="sync-status">{{ syncStatusText }}</p>
-            <p class="sync-note">直接写入手机系统日历，无需任何开发者平台申请；重新同步会先清除上次写入的日程再写入，避免重复。课程提前 15 分钟、考试提前 60 分钟提醒。</p>
+            <p class="sync-note">课程提前 15 分钟、考试提前 60 分钟提醒。</p>
             <ion-item lines="none" class="dedicated-toggle-item">
               <ion-label class="ion-text-wrap">
                 写入专用日历
-                <p>课程写入「{{ courseCalendarTitle }}」、考试写入「{{ examCalendarTitle }}」，便于在系统日历中单独开关；开启后首次同步会申请完整日历权限</p>
               </ion-label>
               <ion-toggle
                 slot="end"
@@ -676,12 +670,11 @@
                   @ionChange="handleCalendarTitlesChange"
                 ></ion-input>
               </ion-item>
-              <p class="sync-note">改名后下次同步写入新名称的日历（不存在则创建），旧日历中本应用写入的日程会被清除，旧日历本身保留、由你在系统日历中管理；留空恢复默认名。</p>
             </template>
             <ion-item lines="none" class="dedicated-toggle-item">
               <ion-label class="ion-text-wrap">
                 课前提醒（本地通知）
-                <p>未来 14 天内的课程在开始前 15 分钟提醒；App 被杀掉后仍会触发，回到前台时自动续期</p>
+                <p>提前 15 分钟</p>
               </ion-label>
               <ion-toggle
                 slot="end"
@@ -693,10 +686,7 @@
             <ion-item lines="none" class="dedicated-toggle-item">
               <ion-label class="ion-text-wrap">
                 上课勿扰提醒
-                <p>
-                  上课开始时发通知提醒你手动开启勿扰。iOS 不允许 App 直接开关勿扰模式，Android 也需系统权限；
-                  本功能只能提醒 + 帮你打开设置页，无法自动开关。
-                </p>
+                <p>上课时通知提醒</p>
               </ion-label>
               <ion-toggle
                 slot="end"
@@ -704,17 +694,6 @@
                 @ionChange="handleDndReminderToggle($event.detail.checked)"
               ></ion-toggle>
             </ion-item>
-            <ion-button
-              expand="block"
-              fill="outline"
-              size="small"
-              class="ion-margin-top"
-              @click="handleOpenDndSettings"
-            >
-              <ion-icon slot="start" :icon="moonOutline"></ion-icon>
-              打开系统勿扰设置
-            </ion-button>
-            <p class="dnd-note">iOS：尽力直达“专注模式 → 勿扰模式”；若未跳转请手动打开：设置 → 专注模式 → 勿扰模式。Android：请手动打开：设置 → 声音和振动 → 勿扰。</p>
             <ion-button
               expand="block"
               color="primary"
@@ -735,9 +714,6 @@
               {{ syncing ? '同步中…' : `同步考试到系统日历（${timedExamCount} 场）` }}
             </ion-button>
             <div class="sync-row">
-              <ion-button fill="outline" size="small" :disabled="syncing" @click="handleOpenSystemCalendar">
-                打开系统日历
-              </ion-button>
               <ion-button
                 fill="outline"
                 size="small"
@@ -750,7 +726,7 @@
             </div>
           </div>
           <div v-else class="sync-section">
-            <p class="sync-note">当前环境不支持直接写入系统日历。请在 Android / iOS 客户端内使用同步，或使用上方 .ics 导出后导入。</p>
+            <p class="sync-note">当前环境不支持，请使用 .ics 导出。</p>
           </div>
         </ion-content>
       </ion-modal>
@@ -816,7 +792,6 @@ import {
   schoolOutline,
   alertCircleOutline,
   imageOutline,
-  moonOutline,
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { useScheduleStore } from '@/stores/schedule';
@@ -1081,15 +1056,6 @@ const handleDndReminderToggle = async (enabled: boolean) => {
   showToast.value = true;
 };
 
-/** 功能 7：尽力打开系统勿扰设置页（iOS 尝试直达，Android/Web 只给手动路径）。 */
-const handleOpenDndSettings = () => {
-  const result = DndReminderService.openDndSettings();
-  toastMessage.value = result.attempted
-    ? '正在打开系统勿扰设置，若未跳转请手动打开：设置 → 专注模式 → 勿扰模式'
-    : `请手动打开：${result.manualPath}`;
-  showToast.value = true;
-};
-
 /**
  * 按当前提醒开关重写已同步的课程日历事件提醒（仅在已有同步记录时执行，
  * 静默失败不阻塞开关操作；下次同步课程时也会按开关重新决定）。
@@ -1173,10 +1139,6 @@ const handleClearSync = async () => {
   syncRecord.value = await CalendarSyncService.getSyncRecord();
   toastMessage.value = deleted > 0 ? `已清除 ${deleted} 条已同步日程` : '没有已同步的日程';
   showToast.value = true;
-};
-
-const handleOpenSystemCalendar = async () => {
-  await CalendarSyncService.openSystemCalendar();
 };
 
 onMounted(async () => {
@@ -1712,12 +1674,6 @@ const getUrgencyColor = (level: string): string => {
 }
 
 /* ================= 缓存标注条（功能 3） ================= */
-.dnd-note {
-  font-size: 11px;
-  color: var(--tj-text-muted);
-  margin: 4px 16px 0;
-}
-
 .cache-bar {
   display: flex;
   justify-content: space-between;
@@ -2150,15 +2106,6 @@ const getUrgencyColor = (level: string): string => {
   color: var(--tj-text-muted);
 }
 
-.export-info {
-  background: var(--tj-primary-soft-bg);
-  padding: 12px;
-  border-radius: 8px;
-  margin-bottom: 16px;
-  font-size: 13px;
-  color: var(--tj-primary-soft-text);
-}
-
 .sync-section {
   padding: 12px 4px 4px;
 }
@@ -2247,7 +2194,6 @@ const getUrgencyColor = (level: string): string => {
   align-items: flex-start;
 }
 .dedicated-toggle-item ion-toggle { margin-top: 2px; flex-shrink: 0; }
-.dnd-note { margin-inline: 0; }
 @media (prefers-color-scheme: dark) {
   .today-dot { background: var(--ion-color-primary-shade); }
   .weekday-chip.active { background: var(--ion-color-primary-shade); }
