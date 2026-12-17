@@ -59,6 +59,7 @@ import {
   seatMapImageFor,
 } from '../src/services/librarySpace';
 import { clampSeatMapZoom, clampSeatMapPan, zoomSeatMapAtPoint } from '../src/utils/seatMapZoom';
+import { clampChipScrollLeft, chipScrollLeftToReveal } from '../src/utils/chipScroll';
 import { useCampusServiceStore } from '../src/stores/campusService';
 import { useScheduleStore } from '../src/stores/schedule';
 import { Tongji1SystemParser } from '../src/parsers/tongji1';
@@ -1004,6 +1005,21 @@ async function testFeatures() {
     libraryModalSrc.includes('scale(${seatZoom})') &&
     !libraryModalSrc.includes('seatZoom * 100') &&
     !libraryModalSrc.includes('max-height: 60vh'));
+  // chips 横向滚动钳制：选项变少后不停留在空白、选中项可见
+  check('chips 钳制：内容变短后 scrollLeft 拉回合法上限', clampChipScrollLeft(800, 500, 300) === 200);
+  check('chips 钳制：内容不超宽时归零', clampChipScrollLeft(800, 280, 300) === 0);
+  check('chips 钳制：合法位置不移动', clampChipScrollLeft(120, 900, 300) === 120);
+  check('chips 选中可见：已完整可见不移动', chipScrollLeftToReveal(100, 900, 300, 150, 80) === 100);
+  check('chips 选中可见：左侧被遮对齐左边缘', chipScrollLeftToReveal(400, 900, 300, 40, 80) === 36);
+  check('chips 选中可见：右侧被遮对齐右边缘', chipScrollLeftToReveal(0, 900, 300, 500, 80) === 284);
+  check('chips 选中可见：结果不超合法上限', chipScrollLeftToReveal(0, 560, 300, 500, 80) === 260);
+  const chipScrollMainSrc = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf-8');
+  const emptyClassroomsSrc = readFileSync(
+    resolve(process.cwd(), 'src/components/campus/EmptyClassroomsModal.vue'), 'utf-8');
+  check('接线：v-chip-scroll 全局注册且空教室/图书馆 chips 行全覆盖',
+    chipScrollMainSrc.includes("app.directive('chip-scroll'") &&
+    (emptyClassroomsSrc.match(/v-chip-scroll/g) ?? []).length === 2 &&
+    (libraryModalSrc.match(/v-chip-scroll/g) ?? []).length === 8);
   console.log('');
 
   console.log('====================================================');

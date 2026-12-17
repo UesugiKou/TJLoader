@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
+import { chipScrollDirective } from './directives/chipScroll';
 
 import { IonicVue } from '@ionic/vue';
 
@@ -41,6 +42,7 @@ const pinia = createPinia();
 app.use(IonicVue);
 app.use(pinia);
 app.use(router);
+app.directive('chip-scroll', chipScrollDirective);
 
 // 挂载必须是幂等的：isReady() 的 then 与超时兜底可能先后触发，只挂载一次。
 let mounted = false;

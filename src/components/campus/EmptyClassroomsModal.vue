@@ -21,7 +21,7 @@
       <div v-show="filtersOpen" class="filters">
         <div class="filter-row">
           <span class="filter-label">校区</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="campusOpt in campusStore.availableCampuses"
               :key="campusOpt"
@@ -38,7 +38,7 @@
 
         <div class="filter-row">
           <span class="filter-label">教学楼</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               type="button"
               class="f-chip"

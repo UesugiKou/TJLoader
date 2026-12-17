@@ -70,7 +70,7 @@
       <template v-else-if="segment === 'seat'">
         <div class="filter-row">
           <span class="filter-label">馆舍</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="p in seatPremises"
               :key="p.id"
@@ -86,7 +86,7 @@
 
         <div class="filter-row" v-if="seatFloors.length">
           <span class="filter-label">楼层</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="f in seatFloors"
               :key="f.id"
@@ -102,7 +102,7 @@
 
         <div class="filter-row" v-if="seatAreas.length">
           <span class="filter-label">区域</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="a in seatAreas"
               :key="a.id"
@@ -120,7 +120,7 @@
         <template v-if="seatAreaId">
           <div class="filter-row" v-if="seatSegments.length">
             <span class="filter-label">时段</span>
-            <div class="chip-scroll">
+            <div class="chip-scroll" v-chip-scroll>
               <button
                 v-for="s in seatSegments"
                 :key="s.id"
@@ -144,7 +144,7 @@
               <ion-label>座位（空余 {{ seats.filter((s) => s.free).length }}/{{ seats.length }}）</ion-label>
             </ion-list-header>
             <div class="filter-row" v-if="seatMapAvailable">
-              <div class="chip-scroll">
+              <div class="chip-scroll" v-chip-scroll>
                 <button type="button" class="f-chip" :class="{ active: seatView === 'map' }" @click="seatView = 'map'">平面图</button>
                 <button type="button" class="f-chip" :class="{ active: seatView === 'list' }" @click="seatView = 'list'">列表</button>
               </div>
@@ -214,7 +214,7 @@
       <template v-else>
         <div class="filter-row">
           <span class="filter-label">校区</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="c in campuses"
               :key="c.id"
@@ -230,7 +230,7 @@
 
         <div class="filter-row" v-if="floors.length">
           <span class="filter-label">楼层</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="f in floors"
               :key="f.id"
@@ -246,7 +246,7 @@
 
         <div class="filter-row" v-if="dates.length">
           <span class="filter-label">日期</span>
-          <div class="chip-scroll">
+          <div class="chip-scroll" v-chip-scroll>
             <button
               v-for="d in dates"
               :key="d"
