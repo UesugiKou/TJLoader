@@ -1,7 +1,7 @@
 {
   "name": "tjloader",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TJLoader - 同济大学校园综合服务聚合应用 (Android / iOS / Web / 桌面)",
   "desktopName": "org.tjloader.app.desktop",
   "license": "GPL-3.0-only",

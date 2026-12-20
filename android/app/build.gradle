@@ -61,7 +61,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode tjBuildNumber ? tjBuildNumber.toInteger() : 1
-        versionName tjVersionName ?: "0.1.0"
+        versionName tjVersionName ?: "0.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [allowBackup: "false"]
         aaptOptions {
