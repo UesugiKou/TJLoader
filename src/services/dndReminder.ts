@@ -27,14 +27,14 @@ scheduleAt: Date;
 export interface BuildDndReminderOptions {
 /** 只调度未来多少天内的课程（默认 14，受 iOS 64 条上限约束，与课前提醒一致）。 */
 daysAhead?: number;
-/** 最多调度条数（默认 30，与课前提醒合计不超过 iOS 64 条上限）。 */
+/** 最多调度条数（默认 24；配额：课前 24 + 勿扰 24 + Canvas 截止 16 = iOS 64 条上限）。 */
 maxCount?: number;
 /** 当前时间（仅测试注入）。 */
 now?: Date;
 }
 
 export const DND_REMINDER_DAYS_AHEAD = 14;
-export const DND_REMINDER_MAX_COUNT = 30;
+export const DND_REMINDER_MAX_COUNT = 24;
 
 const DND_ENABLED_KEY = 'dnd_reminder_enabled';
 const DND_TERM_START_KEY = 'dnd_reminder_term_start';

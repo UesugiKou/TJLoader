@@ -295,6 +295,12 @@ export const useAuthStore = defineStore('auth', {
         /* Look 会话清理失败不阻断登出 */
       }
       try {
+        const { CanvasService } = await import('@/services/canvas');
+        await CanvasService.clearLocalData();
+      } catch {
+        /* Canvas 数据清理失败不阻断登出 */
+      }
+      try {
         const { electronClearSessionCookies } = await import('@/utils/electron');
         await electronClearSessionCookies();
       } catch {

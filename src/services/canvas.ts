@@ -1,0 +1,773 @@
+/**
+ * Canvas（canvas.tongji.edu.cn）作业截止追踪。
+ *
+ * 已确认事实（2026-12-21 调研 + Kou 批准的上海只读探针）：
+ * - 标准 Canvas LMS，校外可达；默认登录链 OIDC：/login/openid_connect
+ *   → IAM OAuth2 authorize（client_id SYS20230086）→ AuthnEngine，
+ *   与 1-system/space/Look 同一 IAM。已有 IAM 会话时 GET 首页 302
+ *   静默 SSO 自动建 Canvas 会话（cookie _normandy_session 等 HttpOnly），
+ *   无需再输密码；不硬编码 client_id，直接跟随跳转链。
+ * - 只读 API：planner/items 一次给跨课程作业截止 + 提交状态布尔组
+ *   （submitted/late/missing/graded/excused），courses 给课程名映射。
+ *   API GET 只带 cookie；未登录 401。个人 access token 疑似被管理员
+ *   禁用（tokens 接口 404），不走 token 路线。
+ * - 只读：不提交作业、不写 planner override、不显示分数、不做公告
+ *   （Kou 2026-12-21 决策）。
+ */
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { HttpClient, LOGIN_TIMEOUT_MS } from './http';
+import { SessionCookieJar, CasLoginService } from './casLogin';
+import { CookieStorageService } from './cookieStorage';
+import { StorageService } from './storage';
+import { ReminderService, mapNotificationError, type ElectronPlannedReminder } from './reminderService';
+import { electronShowNotification, isElectron } from '@/utils/electron';
+import { logger } from './logger';
+
+export const CANVAS_BASE_URL = 'https://canvas.tongji.edu.cn';
+
+/* ================= 类型与纯逻辑 ================= */
+
+export type CanvasItemStatus =
+  | 'unsubmitted'
+  | 'submitted'
+  | 'late'
+  | 'missing'
+  | 'graded'
+  | 'excused';
+
+export interface CanvasItem {
+  /** `${plannableType}-${plannableId}` */
+  id: string;
+  courseId: number | null;
+  courseName: string;
+  /** plannable_type：assignment / quiz / discussion_topic */
+  type: string;
+  title: string;
+  /** ISO 时间，无截止为 null */
+  dueAt: string | null;
+  status: CanvasItemStatus;
+  htmlUrl: string;
+}
+
+export interface CanvasSnapshot {
+  fetchedAt: number;
+  items: CanvasItem[];
+}
+
+export const CANVAS_STATUS_LABELS: Record<CanvasItemStatus, string> = {
+  unsubmitted: '未交',
+  submitted: '已交',
+  late: '迟交',
+  missing: '缺交',
+  graded: '已批',
+  excused: '免交',
+};
+
+/** 已交类状态（进「已提交」分组、不再提醒）。 */
+export function isCanvasSubmittedStatus(status: CanvasItemStatus): boolean {
+  return status !== 'unsubmitted' && status !== 'missing';
+}
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * 由 planner submissions 布尔组推导状态。
+ * 优先级：excused > missing > graded > late > submitted > unsubmitted
+ * （已批是终态，压过迟交标记；missing 与 late 互斥出现）。
+ * submissions 可能为 false（无提交记录）或缺失，按未交处理。
+ */
+export function deriveCanvasStatus(submissions: unknown): CanvasItemStatus {
+  const s = asRecord(submissions);
+  if (!s) return 'unsubmitted';
+  if (s.excused === true) return 'excused';
+  if (s.missing === true) return 'missing';
+  if (s.graded === true) return 'graded';
+  if (s.late === true) return 'late';
+  if (s.submitted === true) return 'submitted';
+  return 'unsubmitted';
+}
+
+/** 追踪的 plannable 类型（公告/日历事件/个人笔记不纳入）。 */
+const TRACKED_PLANNABLE_TYPES = new Set(['assignment', 'quiz', 'discussion_topic']);
+
+function normalizeCanvasUrl(raw: string): string {
+  if (!raw) return CANVAS_BASE_URL;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `${CANVAS_BASE_URL}${raw.startsWith('/') ? '' : '/'}${raw}`;
+}
+
+/**
+ * 解析 planner/items 响应为追踪条目（纯函数）。
+ * courseNames 为 courses 接口的 id→名称映射，context_name 缺失时兜底。
+ * 同 id 去重（分页重叠时保留先到者）。
+ */
+export function parseCanvasPlannerItems(
+  payload: unknown,
+  courseNames: ReadonlyMap<number, string> = new Map()
+): CanvasItem[] {
+  if (!Array.isArray(payload)) return [];
+  const items: CanvasItem[] = [];
+  const seen = new Set<string>();
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const type = str(r.plannable_type);
+    if (!TRACKED_PLANNABLE_TYPES.has(type)) continue;
+    const plannable = asRecord(r.plannable);
+    const plannableId = num(r.plannable_id) ?? num(plannable?.id);
+    if (plannableId === null) continue;
+    const id = `${type}-${plannableId}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const courseId = num(r.course_id);
+    const dueRaw = str(plannable?.due_at) || str(r.plannable_date);
+    const dueDate = dueRaw ? new Date(dueRaw) : null;
+    items.push({
+      id,
+      courseId,
+      courseName:
+        str(r.context_name) ||
+        (courseId !== null ? courseNames.get(courseId) ?? '' : ''),
+      type,
+      title: str(plannable?.title) || '未命名作业',
+      dueAt: dueDate && !Number.isNaN(dueDate.getTime()) ? dueDate.toISOString() : null,
+      status: deriveCanvasStatus(r.submissions),
+      htmlUrl: normalizeCanvasUrl(str(r.html_url)),
+    });
+  }
+  return items;
+}
+
+/** 解析 courses 响应为 id→课程名映射（纯函数）。 */
+export function parseCanvasCourseNames(payload: unknown): Map<number, string> {
+  const map = new Map<number, string>();
+  if (!Array.isArray(payload)) return map;
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    const name = str(r.name) || str(r.course_code);
+    if (id !== null && name) map.set(id, name);
+  }
+  return map;
+}
+
+/** 解析 Canvas Link 分页头，取 rel="next" 的 URL（纯函数）。 */
+export function parseCanvasNextLink(linkHeader: string | undefined | null): string | null {
+  if (!linkHeader) return null;
+  for (const part of linkHeader.split(',')) {
+    const m = part.match(/<([^>]+)>\s*;\s*rel="next"/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * 展示用有效状态：缓存可能过期，未交且已过截止按缺交显示
+ * （planner 的 missing 布尔在同步时点已反映，本地推导补时滞）。
+ */
+export function effectiveCanvasStatus(item: CanvasItem, now: Date): CanvasItemStatus {
+  if (item.status === 'unsubmitted' && item.dueAt) {
+    if (new Date(item.dueAt).getTime() < now.getTime()) return 'missing';
+  }
+  return item.status;
+}
+
+export type CanvasGroupKey = 'overdue' | 'today' | 'thisWeek' | 'later' | 'submitted';
+
+export interface CanvasItemGroup {
+  key: CanvasGroupKey;
+  label: string;
+  items: CanvasItem[];
+}
+
+const CANVAS_GROUP_LABELS: Record<CanvasGroupKey, string> = {
+  overdue: '已逾期',
+  today: '今天',
+  thisWeek: '本周',
+  later: '更晚',
+  submitted: '已提交',
+};
+
+/**
+ * 按截止分组（纯函数）：已逾期 / 今天 / 本周（至周日 23:59）/ 更晚 / 已提交。
+ * 未交类按截止升序（无截止排最后、归更晚）；已提交按截止降序（最近的在前）。
+ * 空分组不返回。
+ */
+export function groupCanvasItems(items: CanvasItem[], now: Date): CanvasItemGroup[] {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endOfToday = new Date(startOfToday.getTime() + 24 * 60 * 60 * 1000);
+  // 本周至周日结束（周一为一周之始）
+  const daysUntilSunday = (7 - startOfToday.getDay()) % 7;
+  const endOfWeek = new Date(
+    startOfToday.getTime() + (daysUntilSunday + 1) * 24 * 60 * 60 * 1000
+  );
+
+  const buckets: Record<CanvasGroupKey, CanvasItem[]> = {
+    overdue: [],
+    today: [],
+    thisWeek: [],
+    later: [],
+    submitted: [],
+  };
+  for (const item of items) {
+    const status = effectiveCanvasStatus(item, now);
+    if (isCanvasSubmittedStatus(status)) {
+      buckets.submitted.push(item);
+      continue;
+    }
+    if (!item.dueAt) {
+      buckets.later.push(item);
+      continue;
+    }
+    const due = new Date(item.dueAt).getTime();
+    if (due < now.getTime()) buckets.overdue.push(item);
+    else if (due < endOfToday.getTime()) buckets.today.push(item);
+    else if (due < endOfWeek.getTime()) buckets.thisWeek.push(item);
+    else buckets.later.push(item);
+  }
+
+  const dueTime = (item: CanvasItem) =>
+    item.dueAt ? new Date(item.dueAt).getTime() : Number.POSITIVE_INFINITY;
+  for (const key of ['overdue', 'today', 'thisWeek', 'later'] as const) {
+    buckets[key].sort((a, b) => dueTime(a) - dueTime(b));
+  }
+  buckets.submitted.sort((a, b) => dueTime(b) - dueTime(a));
+
+  return (Object.keys(buckets) as CanvasGroupKey[])
+    .filter((key) => buckets[key].length > 0)
+    .map((key) => ({ key, label: CANVAS_GROUP_LABELS[key], items: buckets[key] }));
+}
+
+/** 截止时间展示文案（纯函数）：今天/明天/周X + HH:mm，跨年带年份。 */
+export function formatCanvasDue(dueAt: string | null, now: Date): string {
+  if (!dueAt) return '无截止时间';
+  const due = new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return '无截止时间';
+  const hh = String(due.getHours()).padStart(2, '0');
+  const mm = String(due.getMinutes()).padStart(2, '0');
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((startOf(due) - startOf(now)) / (24 * 60 * 60 * 1000));
+  if (dayDiff === 0) return `今天 ${hh}:${mm}`;
+  if (dayDiff === 1) return `明天 ${hh}:${mm}`;
+  if (dayDiff === -1) return `昨天 ${hh}:${mm}`;
+  const weekday = '日一二三四五六'[due.getDay()];
+  const datePart =
+    due.getFullYear() === now.getFullYear()
+      ? `${due.getMonth() + 1}月${due.getDate()}日`
+      : `${due.getFullYear()}年${due.getMonth() + 1}月${due.getDate()}日`;
+  return `${datePart} 周${weekday} ${hh}:${mm}`;
+}
+
+/* ================= 同步节流（纯判定） ================= */
+
+/** 自动同步最小间隔：距上次成功满 6 小时（作业截止变化比课表频繁）。 */
+export const CANVAS_AUTO_SYNC_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** 自动同步失败退避：失败尝试后 30 分钟内不自动重试。 */
+export const CANVAS_AUTO_SYNC_FAILURE_BACKOFF_MS = 30 * 60 * 1000;
+
+function validTimestamp(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** 现在是否应自动同步 Canvas（与课表 autoSyncThrottle 同语义，间隔 6 小时）。 */
+export function shouldCanvasAutoSync(
+  lastSuccessAt: number | null | undefined,
+  lastAttemptAt: number | null | undefined,
+  now: number = Date.now()
+): boolean {
+  const success = validTimestamp(lastSuccessAt);
+  const attempt = validTimestamp(lastAttemptAt);
+  const failedAttempt = attempt !== null && (success === null || attempt > success);
+  if (failedAttempt && now - attempt < CANVAS_AUTO_SYNC_FAILURE_BACKOFF_MS) {
+    return false;
+  }
+  if (success === null) return true;
+  return now - success >= CANVAS_AUTO_SYNC_MIN_INTERVAL_MS;
+}
+
+/* ================= 截止提醒（纯构造） ================= */
+
+/** 提醒档位：截止前 1 天、截止前 3 小时（未提交才提醒）。 */
+export const CANVAS_REMINDER_TIERS_MS = [24 * 60 * 60 * 1000, 3 * 60 * 60 * 1000] as const;
+/**
+ * 最多调度条数。iOS 待触发本地通知上限 64 条，配额再分配：
+ * 课前 24 + 勿扰 24 + Canvas 截止 16 = 64。
+ */
+export const CANVAS_REMINDER_MAX_COUNT = 16;
+
+export interface CanvasReminderNotification {
+  id: number;
+  title: string;
+  body: string;
+  scheduleAt: Date;
+}
+
+function canvasReminderIdFor(itemId: string, tierMs: number): number {
+  const key = `canvas|${itemId}|${tierMs}`;
+  let hash = 5381;
+  for (let i = 0; i < key.length; i++) {
+    hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
+  }
+  return ((hash >>> 0) % 2147483646) + 1;
+}
+
+/**
+ * 由追踪条目构造截止提醒（纯函数，可单测）。
+ * 仅未交（有效状态 unsubmitted）且截止在未来的条目，每档一条，
+ * 只保留触发时间在未来的，按触发时间排序截取上限。
+ */
+export function buildCanvasReminderNotifications(
+  items: CanvasItem[],
+  options: { now?: Date; maxCount?: number } = {}
+): CanvasReminderNotification[] {
+  const now = options.now ?? new Date();
+  const maxCount = options.maxCount ?? CANVAS_REMINDER_MAX_COUNT;
+  const notifications: CanvasReminderNotification[] = [];
+  for (const item of items) {
+    if (!item.dueAt) continue;
+    if (effectiveCanvasStatus(item, now) !== 'unsubmitted') continue;
+    const due = new Date(item.dueAt);
+    for (const tierMs of CANVAS_REMINDER_TIERS_MS) {
+      const scheduleAt = new Date(due.getTime() - tierMs);
+      if (scheduleAt <= now) continue;
+      const tierLabel = tierMs >= 24 * 60 * 60 * 1000 ? '1 天后' : '3 小时后';
+      notifications.push({
+        id: canvasReminderIdFor(item.id, tierMs),
+        title: '作业截止提醒',
+        body:
+          `${item.title} 将于 ${tierLabel}截止（${formatCanvasDue(item.dueAt, scheduleAt)}）` +
+          (item.courseName ? ` · ${item.courseName}` : ''),
+        scheduleAt,
+      });
+    }
+  }
+  notifications.sort((a, b) => a.scheduleAt.getTime() - b.scheduleAt.getTime());
+  const seen = new Set<number>();
+  return notifications.filter((n) => !seen.has(n.id) && seen.add(n.id)).slice(0, maxCount);
+}
+
+/* ================= 服务：会话 / 同步 / 缓存 / 提醒调度 ================= */
+
+const SNAPSHOT_KEY = 'canvas_snapshot';
+const LAST_SUCCESS_KEY = 'canvas_sync_last_success_at';
+const LAST_ATTEMPT_KEY = 'canvas_sync_last_attempt_at';
+/** 截止提醒开关（默认开，Kou 2026-12-21 决策；设置里可关）。 */
+const REMINDER_ENABLED_KEY = 'canvas_reminder_enabled';
+const REMINDER_SCHEDULED_IDS_KEY = 'canvas_reminder_scheduled_ids';
+const REMINDER_ELECTRON_PLANNED_KEY = 'canvas_reminder_electron_planned';
+const REMINDER_ELECTRON_FIRED_IDS_KEY = 'canvas_reminder_electron_fired_ids';
+
+/** planner 同步窗口：过去 14 天至未来 60 天。 */
+const PLANNER_PAST_DAYS = 14;
+const PLANNER_FUTURE_DAYS = 60;
+
+function isoDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export class CanvasService {
+  private static jar: SessionCookieJar | null = null;
+  private static sessionReady = false;
+  private static inflightSession: Promise<void> | null = null;
+  private static inflightSync: Promise<CanvasSnapshot> | null = null;
+
+  /** 登出/清凭证时清掉内存会话。 */
+  static resetSession(): void {
+    this.jar = null;
+    this.sessionReady = false;
+  }
+
+  /** 登出时清本地快照/同步时间戳并取消截止提醒。 */
+  static async clearLocalData(): Promise<void> {
+    this.resetSession();
+    await this.cancelReminders().catch(() => undefined);
+    await Promise.all([
+      StorageService.remove(SNAPSHOT_KEY),
+      StorageService.remove(LAST_SUCCESS_KEY),
+      StorageService.remove(LAST_ATTEMPT_KEY),
+    ]);
+  }
+
+  private static async seedJarFromStoredSessions(): Promise<SessionCookieJar> {
+    const jar = new SessionCookieJar();
+    try {
+      const sessions = await CookieStorageService.getAllDomainSessions();
+      for (const session of Object.values(sessions)) {
+        for (const [name, value] of Object.entries(session.cookies || {})) {
+          jar.put({
+            name,
+            value,
+            domain: session.domain,
+            hostOnly: false,
+            path: '/',
+            httpOnly: false,
+            secure: true,
+            isExpired: false,
+          });
+        }
+      }
+    } catch {
+      /* 无已存会话时靠原生容器 Cookie 与重登流程 */
+    }
+    return jar;
+  }
+
+  /**
+   * 静默换取 Canvas 会话：GET 首页跟随 OIDC 跳转链（IAM 已有会话时
+   * 无凭证提交）。落到 IAM 登录页说明 IAM 会话失效 → 走现有
+   * ensureValidSession 重登后重试一次。与 Look/space 同模式。
+   */
+  private static async exchangeSession(allowRelogin: boolean): Promise<void> {
+    const jar = await this.seedJarFromStoredSessions();
+    let url = `${CANVAS_BASE_URL}/`;
+    let landedOnLogin = false;
+    for (let hop = 0; hop < 15; hop++) {
+      if (url.startsWith('http://') && url.includes('.tongji.edu.cn')) {
+        url = `https://${url.slice('http://'.length)}`;
+      }
+      const cookie = jar.getCookieHeaderForUrl(url);
+      const headers: Record<string, string> = {};
+      if (cookie) headers.Cookie = cookie;
+      const res = await HttpClient.request<unknown>(url, {
+        method: 'GET',
+        headers,
+        disableRedirects: true,
+        skipStoredCookies: true,
+        skipApiSession: true,
+        timeout: LOGIN_TIMEOUT_MS,
+      });
+      const effectiveUrl = res.url || url;
+      jar.ingestHeaders(res.headers, res.rawHeaders, effectiveUrl);
+      const loc = res.headers.location ? String(res.headers.location) : '';
+      if (res.status >= 300 && res.status < 400 && loc) {
+        url = new URL(loc, url).toString();
+        continue;
+      }
+      landedOnLogin = effectiveUrl.includes('ActionAuthChain');
+      break;
+    }
+    if (landedOnLogin) {
+      if (!allowRelogin) {
+        throw new Error('统一身份认证会话已失效，请先重新登录后再查看 Canvas。');
+      }
+      logger.info('[Canvas] IAM 会话失效，走现有重登流程后重试换取');
+      const authRes = await CasLoginService.ensureValidSession();
+      if (authRes.status !== 'success') {
+        throw new Error(authRes.message);
+      }
+      return this.exchangeSession(false);
+    }
+    this.jar = jar;
+    this.sessionReady = true;
+    logger.info('[Canvas] 会话换取完成');
+  }
+
+  private static async ensureSession(): Promise<void> {
+    if (this.sessionReady) return;
+    if (!this.inflightSession) {
+      this.inflightSession = this.exchangeSession(true).finally(() => {
+        this.inflightSession = null;
+      });
+    }
+    await this.inflightSession;
+  }
+
+  /**
+   * Canvas API GET（只读）：401/403/3xx 按鉴权失败处理，
+   * 重新静默换取会话再试一次。返回 JSON 与响应头（分页 Link 用）。
+   */
+  private static async canvasGet(
+    url: string
+  ): Promise<{ data: unknown; headers: Record<string, string> }> {
+    await this.ensureSession();
+    for (let round = 0; round < 2; round++) {
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      const cookie = this.jar?.getCookieHeaderForUrl(url);
+      if (cookie) headers.Cookie = cookie;
+      const res = await HttpClient.request<unknown>(url, {
+        method: 'GET',
+        headers,
+        disableRedirects: true,
+        skipStoredCookies: true,
+        skipApiSession: true,
+        timeout: LOGIN_TIMEOUT_MS,
+      });
+      this.jar?.ingestHeaders(res.headers, res.rawHeaders, url);
+      if (res.status === 200) {
+        return {
+          data: typeof res.data === 'string' ? safeJsonParse(res.data) : res.data,
+          headers: res.headers,
+        };
+      }
+      const authFailed =
+        res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400);
+      if (!authFailed) {
+        throw new Error(`Canvas 接口返回异常状态码 (${res.status})`);
+      }
+      if (round === 0) {
+        logger.info(`[Canvas] 接口鉴权失败 (${res.status})，重新静默换取会话`);
+        this.sessionReady = false;
+        await this.ensureSession();
+      } else {
+        throw new Error(`Canvas 接口鉴权失败 (${res.status})，请稍后重试。`);
+      }
+    }
+    throw new Error('Canvas 接口请求失败');
+  }
+
+  /** 分页拉取 planner/items（跟 Link 头，上限 10 页防失控）。 */
+  private static async fetchPlannerItems(
+    courseNames: ReadonlyMap<number, string>
+  ): Promise<CanvasItem[]> {
+    const now = Date.now();
+    const start = isoDate(new Date(now - PLANNER_PAST_DAYS * 24 * 60 * 60 * 1000));
+    const end = isoDate(new Date(now + PLANNER_FUTURE_DAYS * 24 * 60 * 60 * 1000));
+    let url: string | null =
+      `${CANVAS_BASE_URL}/api/v1/planner/items` +
+      `?start_date=${start}&end_date=${end}&per_page=100`;
+    const items: CanvasItem[] = [];
+    const seen = new Set<string>();
+    for (let page = 0; page < 10 && url; page++) {
+      const { data, headers } = await this.canvasGet(url);
+      for (const item of parseCanvasPlannerItems(data, courseNames)) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          items.push(item);
+        }
+      }
+      url = parseCanvasNextLink(headers.link);
+    }
+    return items;
+  }
+
+  /** 读取本地缓存快照（离线可看）。 */
+  static async loadSnapshot(): Promise<CanvasSnapshot | null> {
+    const snap = await StorageService.get<CanvasSnapshot>(SNAPSHOT_KEY);
+    if (!snap || typeof snap.fetchedAt !== 'number' || !Array.isArray(snap.items)) {
+      return null;
+    }
+    return snap;
+  }
+
+  /**
+   * 同步 Canvas 追踪数据：courses 名称映射（失败不阻断）+ planner/items。
+   * 成功写缓存并按开关重排截止提醒；并发调用合并为一次。
+   */
+  static async sync(): Promise<CanvasSnapshot> {
+    if (!this.inflightSync) {
+      this.inflightSync = this.doSync().finally(() => {
+        this.inflightSync = null;
+      });
+    }
+    return this.inflightSync;
+  }
+
+  private static async doSync(): Promise<CanvasSnapshot> {
+    await StorageService.set(LAST_ATTEMPT_KEY, Date.now()).catch(() => undefined);
+    let courseNames = new Map<number, string>();
+    try {
+      const { data } = await this.canvasGet(
+        `${CANVAS_BASE_URL}/api/v1/courses?enrollment_state=active&per_page=100`
+      );
+      courseNames = parseCanvasCourseNames(data);
+    } catch (err) {
+      logger.info(
+        `[Canvas] courses 名称映射失败，用 context_name：${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+    const items = await this.fetchPlannerItems(courseNames);
+    const snapshot: CanvasSnapshot = { fetchedAt: Date.now(), items };
+    await Promise.all([
+      StorageService.set(SNAPSHOT_KEY, snapshot),
+      StorageService.set(LAST_SUCCESS_KEY, snapshot.fetchedAt),
+    ]);
+    const unsubmitted = items.filter(
+      (i) => effectiveCanvasStatus(i, new Date()) === 'unsubmitted'
+    ).length;
+    logger.info(`[Canvas] 同步完成 条目=${items.length} 未交=${unsubmitted}`);
+    await this.refreshRemindersIfEnabled(items).catch((err) => {
+      logger.info(
+        `[Canvas] 截止提醒重排失败：${err instanceof Error ? err.message : String(err)}`
+      );
+    });
+    return snapshot;
+  }
+
+  /** 节流判定通过才自动同步（打开选项卡/启动/回前台调用）；失败静默。 */
+  static async maybeAutoSync(trigger: string): Promise<CanvasSnapshot | null> {
+    const [success, attempt] = await Promise.all([
+      StorageService.get<number>(LAST_SUCCESS_KEY),
+      StorageService.get<number>(LAST_ATTEMPT_KEY),
+    ]);
+    if (!shouldCanvasAutoSync(success, attempt)) {
+      logger.info(`[Canvas] ${trigger}：距上次成功同步未满 6 小时或失败退避中，跳过`);
+      return null;
+    }
+    logger.info(`[Canvas] ${trigger}：自动同步`);
+    try {
+      return await this.sync();
+    } catch (err) {
+      logger.info(
+        `[Canvas] 自动同步失败：${err instanceof Error ? err.message : String(err)}`
+      );
+      return null;
+    }
+  }
+
+  /* ---------- 截止提醒调度（复用 ReminderService 权限与错误映射） ---------- */
+
+  /** 截止提醒开关，默认开。 */
+  static async getReminderEnabled(): Promise<boolean> {
+    const v = await StorageService.get<boolean>(REMINDER_ENABLED_KEY);
+    return v !== false;
+  }
+
+  static async setReminderEnabled(enabled: boolean): Promise<void> {
+    await StorageService.set(REMINDER_ENABLED_KEY, enabled);
+  }
+
+  private static async getScheduledIds(): Promise<number[]> {
+    const ids = await StorageService.get<number[]>(REMINDER_SCHEDULED_IDS_KEY);
+    return Array.isArray(ids) ? ids : [];
+  }
+
+  /**
+   * 调度截止提醒：先取消上次调度的，再按当前条目调度。
+   * requestPermission=false 时仅在已授权时调度（后台同步不弹窗），
+   * 未授权返回 scheduled=0 且不抛错；true 时未授权抛中文提示。
+   */
+  static async scheduleReminders(
+    items: CanvasItem[],
+    options: { requestPermission?: boolean; now?: Date } = {}
+  ): Promise<{ scheduled: number }> {
+    if (!ReminderService.isSupported()) {
+      if (options.requestPermission) throw new Error('截止提醒仅在 App 内可用');
+      return { scheduled: 0 };
+    }
+    const granted = options.requestPermission
+      ? await ReminderService.ensurePermission()
+      : await ReminderService.checkPermissionGranted();
+    if (!granted) {
+      if (options.requestPermission) {
+        throw new Error('未获得通知权限，请在 iOS 设置中允许 TJLoader（侧载时为容器 App）发送通知后重试');
+      }
+      return { scheduled: 0 };
+    }
+    const notifications = buildCanvasReminderNotifications(items, { now: options.now });
+
+    if (isElectron()) {
+      await Promise.all([
+        StorageService.set(
+          REMINDER_SCHEDULED_IDS_KEY,
+          notifications.map((n) => n.id)
+        ),
+        StorageService.set(
+          REMINDER_ELECTRON_PLANNED_KEY,
+          notifications.map((n) => ({
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            scheduleAt: n.scheduleAt.toISOString(),
+          }))
+        ),
+        StorageService.set(REMINDER_ELECTRON_FIRED_IDS_KEY, []),
+      ]);
+      await this.fireDueElectronReminders(options.now ?? new Date());
+      return { scheduled: notifications.length };
+    }
+
+    const oldIds = await this.getScheduledIds();
+    if (Capacitor.isNativePlatform() && oldIds.length > 0) {
+      await LocalNotifications.cancel({ notifications: oldIds.map((id) => ({ id })) }).catch(
+        () => undefined
+      );
+    }
+    if (notifications.length > 0) {
+      try {
+        await LocalNotifications.schedule({
+          notifications: notifications.map((n) => ({
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            schedule: { at: n.scheduleAt },
+          })),
+        });
+      } catch (err) {
+        throw mapNotificationError(err, '开启截止提醒');
+      }
+    }
+    await StorageService.set(
+      REMINDER_SCHEDULED_IDS_KEY,
+      notifications.map((n) => n.id)
+    );
+    return { scheduled: notifications.length };
+  }
+
+  /** 取消全部已调度的截止提醒（关闭开关时调用）。 */
+  static async cancelReminders(): Promise<void> {
+    const ids = await this.getScheduledIds();
+    if (Capacitor.isNativePlatform() && ids.length > 0) {
+      await LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) }).catch(
+        () => undefined
+      );
+    }
+    if (isElectron()) {
+      await Promise.all([
+        StorageService.remove(REMINDER_ELECTRON_PLANNED_KEY),
+        StorageService.remove(REMINDER_ELECTRON_FIRED_IDS_KEY),
+      ]);
+    }
+    await StorageService.set(REMINDER_SCHEDULED_IDS_KEY, []);
+  }
+
+  /** 开关开启时按当前条目重排提醒（不弹窗要权限）；关闭时什么都不做。 */
+  static async refreshRemindersIfEnabled(
+    items: CanvasItem[]
+  ): Promise<{ scheduled: number } | null> {
+    if (!(await this.getReminderEnabled())) return null;
+    return this.scheduleReminders(items);
+  }
+
+  /** Electron：弹出清单里已到时间的截止提醒（与课前提醒同机制）。 */
+  static async fireDueElectronReminders(
+    now: Date = new Date()
+  ): Promise<{ fired: number }> {
+    if (!isElectron()) return { fired: 0 };
+    const planned =
+      (await StorageService.get<ElectronPlannedReminder[]>(REMINDER_ELECTRON_PLANNED_KEY)) ?? [];
+    const firedIds = new Set(
+      (await StorageService.get<number[]>(REMINDER_ELECTRON_FIRED_IDS_KEY)) ?? []
+    );
+    let fired = 0;
+    for (const n of planned) {
+      if (firedIds.has(n.id)) continue;
+      if (new Date(n.scheduleAt).getTime() > now.getTime()) continue;
+      if (await electronShowNotification(n.title, n.body)) fired++;
+      firedIds.add(n.id);
+    }
+    await StorageService.set(REMINDER_ELECTRON_FIRED_IDS_KEY, [...firedIds]);
+    return { fired };
+  }
+}
+
+function safeJsonParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}

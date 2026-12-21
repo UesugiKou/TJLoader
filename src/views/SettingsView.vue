@@ -60,6 +60,24 @@
         </ion-card-content>
       </ion-card>
 
+      <!-- Canvas 作业截止提醒（默认开） -->
+      <ion-card>
+        <ion-card-content>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
+              Canvas 截止提醒
+              <p>截止前 1 天、3 小时，未提交时通知</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="canvasReminderEnabled"
+              @ionChange="onCanvasReminderToggle($event)"
+              aria-label="Canvas 截止提醒"
+            ></ion-toggle>
+          </ion-item>
+        </ion-card-content>
+      </ion-card>
+
       <!-- 运行日志（仅 debug 构建） -->
       <ion-card v-if="isDebugBuild">
         <ion-card-header>
@@ -231,6 +249,7 @@ import { CredentialsService } from '@/services/credentials';
 import { isDebugBuild } from '@/config/buildConfig';
 import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
 import { UpdateCheckService, type UpdateCheckResult } from '@/services/updateCheck';
+import { CanvasService } from '@/services/canvas';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { logger } from '@/services/logger';
 import { exportRunLog } from '@/services/logExport';
@@ -339,7 +358,31 @@ const handleCredentialsModalDismiss = () => {
   formPassword.value = '';
 };
 
+// Canvas 截止提醒开关（默认开）：开启时申请通知权限并按缓存条目调度，
+// 失败回滚开关；关闭时取消全部已调度提醒。
+const canvasReminderEnabled = ref(true);
+const onCanvasReminderToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  try {
+    if (enabled) {
+      const snapshot = await CanvasService.loadSnapshot();
+      await CanvasService.scheduleReminders(snapshot?.items ?? [], {
+        requestPermission: true,
+      });
+      await CanvasService.setReminderEnabled(true);
+    } else {
+      await CanvasService.cancelReminders();
+      await CanvasService.setReminderEnabled(false);
+    }
+    canvasReminderEnabled.value = enabled;
+  } catch {
+    canvasReminderEnabled.value = !enabled;
+    await NativeService.notification(NotificationType.Error);
+  }
+};
+
 onMounted(async () => {
+  canvasReminderEnabled.value = await CanvasService.getReminderEnabled();
   await authStore.refreshSavedCredentials();
   // 真实姓名/院系缺失（或旧占位值）时后台刷新一次，不阻塞设置页。
   if (authStore.needsProfileRefresh()) {

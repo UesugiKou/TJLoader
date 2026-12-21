@@ -2,7 +2,7 @@
   <ion-page>
     <ion-tabs>
       <ion-router-outlet></ion-router-outlet>
-      <!-- 底部托盘：课表 / 成绩 / 教室使用情况（中间，弹窗） / 校园服务（服务目录已合并） / 设置 -->
+      <!-- 底部托盘：课表 / 成绩 / Canvas / 教室使用情况（弹窗） / 校园服务（服务目录已合并） / 设置 -->
       <ion-tab-bar slot="bottom">
         <ion-tab-button tab="schedule" href="/tabs/schedule" @click="handleTabClick">
           <ion-icon :icon="calendarOutline" />
@@ -14,7 +14,12 @@
           <ion-label>成绩</ion-label>
         </ion-tab-button>
 
-        <!-- 中间项是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
+        <ion-tab-button tab="canvas" href="/tabs/canvas" @click="handleTabClick">
+          <ion-icon :icon="clipboardOutline" />
+          <ion-label>Canvas</ion-label>
+        </ion-tab-button>
+
+        <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
         <button type="button" class="classrooms-tab-btn" @click="openClassrooms">
           <ion-icon :icon="schoolOutline" />
           <ion-label>空教室</ion-label>
@@ -64,6 +69,7 @@ import {
 import {
   calendarOutline,
   statsChartOutline,
+  clipboardOutline,
   schoolOutline,
   gridOutline,
   settingsOutline,
@@ -76,6 +82,7 @@ import { CasLoginService } from '@/services/casLogin';
 import { TongjiApiSession } from '@/services/tongjiApiSession';
 import { ReminderService } from '@/services/reminderService';
 import { DndReminderService } from '@/services/dndReminder';
+import { CanvasService } from '@/services/canvas';
 import { UpdateCheckService } from '@/services/updateCheck';
 import { useScheduleStore } from '@/stores/schedule';
 import {
@@ -168,6 +175,20 @@ const maybeAutoSync = async (trigger: string) => {
   await runCampusSync();
 };
 
+/**
+ * Canvas 作业追踪自动同步：6 小时节流（canvas.ts 内判定），静默执行，
+ * 同步成功后截止提醒已在服务内重排；Electron 补触发已到时间的截止提醒。
+ */
+const maybeCanvasAutoSync = async (trigger: string) => {
+  if (!authStore.isLoggedIn) return;
+  try {
+    await CanvasService.maybeAutoSync(trigger);
+    await CanvasService.fireDueElectronReminders();
+  } catch {
+    // Canvas 自动同步失败不打扰（退避由节流判定控制）
+  }
+};
+
 const startAutoLoginFlow = async (forceWhenMissingSession = false) => {
   const pending = authStore.consumePendingAutoLogin();
   const shouldLogin =
@@ -218,6 +239,7 @@ onMounted(async () => {
   startAutoLoginFlow(true);
   if (!willAutoLogin) {
     void maybeAutoSync('启动');
+    void maybeCanvasAutoSync('启动');
   }
 
   // 应用内更新自动检查（E 块）：每天最多一次，静默；仅在发现新版本时提示一次，
@@ -248,6 +270,7 @@ onMounted(async () => {
   resumeListener = await App.addListener('resume', async () => {
     if (!authStore.isLoggedIn || isSyncingNow.value || isAuthenticatingNow.value) return;
     await maybeAutoSync('回到前台');
+    void maybeCanvasAutoSync('回到前台');
     // 课前提醒滚动续期：仅在已授权时刷新，不重复弹窗要权限
     try {
       if (
