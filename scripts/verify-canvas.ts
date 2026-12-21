@@ -262,5 +262,8 @@ check('设置里有 Canvas 截止提醒开关', settings.includes('Canvas 截止
 const canvasService = readFileSync(resolve('src/services/canvas.ts'), 'utf8');
 check('不硬编码 OIDC client_id', !canvasService.includes('SYS20230086') || canvasService.includes('不硬编码'));
 check('只读不调写接口', !/method:\s*'(POST|PUT|DELETE|PATCH)'/.test(canvasService));
+// 2026-12-21 真机 401 回归：会话换取链必须带浏览器式 Accept，否则 Canvas 直接 401 不跳转
+check('会话换取带 Accept text/html', canvasService.includes("Accept: 'text/html,application/xhtml+xml'"));
+check('会话换取校验 _normandy_session 落 jar', canvasService.includes('map._normandy_session'));
 
 console.log(`\nCanvas 验证通过：${passed} 条断言`);

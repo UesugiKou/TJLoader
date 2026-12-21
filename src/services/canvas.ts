@@ -428,10 +428,17 @@ export class CanvasService {
 
   /**
    * 静默换取 Canvas 会话：GET 首页跟随 OIDC 跳转链（IAM 已有会话时
-   * 无凭证提交）。落到 IAM 登录页说明 IAM 会话失效 → 走现有
-   * ensureValidSession 重登后重试一次。与 Look/space 同模式。
+   * 无凭证提交）。落到 IAM 登录页说明 IAM 会话失效 → 先走现有
+   * ensureValidSession，仍落登录页则强制完整登录（1 系统会话有效时
+   * ensureValidSession 不会刷新 IAM 会话）后重试。
+   *
+   * 关键（2026-12-21 真机 401 + 上海探针复现）：跳转链每跳必须带
+   * 浏览器式 Accept: text/html。Canvas 对无 text/html 的请求（原生
+   * URLSession / Node fetch 的默认 Accept）直接回 401 JSON 不跳转，
+   * 会话永远建不起来，API 随之始终 401；带 text/html 才 302 走
+   * /login → OIDC → IAM 静默 SSO → callback 建 _normandy_session。
    */
-  private static async exchangeSession(allowRelogin: boolean): Promise<void> {
+  private static async exchangeSession(stage: 0 | 1 | 2 = 0): Promise<void> {
     const jar = await this.seedJarFromStoredSessions();
     let url = `${CANVAS_BASE_URL}/`;
     let landedOnLogin = false;
@@ -440,7 +447,9 @@ export class CanvasService {
         url = `https://${url.slice('http://'.length)}`;
       }
       const cookie = jar.getCookieHeaderForUrl(url);
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = {
+        Accept: 'text/html,application/xhtml+xml',
+      };
       if (cookie) headers.Cookie = cookie;
       const res = await HttpClient.request<unknown>(url, {
         method: 'GET',
@@ -457,19 +466,39 @@ export class CanvasService {
         url = new URL(loc, url).toString();
         continue;
       }
-      landedOnLogin = effectiveUrl.includes('ActionAuthChain');
+      const body = typeof res.data === 'string' ? res.data : '';
+      // Electron 直连桥不回传 Set-Cookie，jar 里查不到 _normandy_session
+      // 属正常（会话在主进程 jar），该判据只在非 Electron 下用。
+      const hasCanvasSession =
+        isElectron() ||
+        Object.entries(jar.getDomainCookieMaps()).some(
+          ([domain, map]) => domain.endsWith('canvas.tongji.edu.cn') && !!map._normandy_session
+        );
+      landedOnLogin =
+        url.includes('ActionAuthChain') ||
+        effectiveUrl.includes('ActionAuthChain') ||
+        body.includes('authen1Form') ||
+        !hasCanvasSession;
       break;
     }
     if (landedOnLogin) {
-      if (!allowRelogin) {
-        throw new Error('统一身份认证会话已失效，请先重新登录后再查看 Canvas。');
+      if (stage === 0) {
+        logger.info('[Canvas] 未建起 Canvas 会话，走现有重登流程后重试换取');
+        const authRes = await CasLoginService.ensureValidSession();
+        if (authRes.status !== 'success') {
+          throw new Error(authRes.message);
+        }
+        return this.exchangeSession(1);
       }
-      logger.info('[Canvas] IAM 会话失效，走现有重登流程后重试换取');
-      const authRes = await CasLoginService.ensureValidSession();
-      if (authRes.status !== 'success') {
-        throw new Error(authRes.message);
+      if (stage === 1) {
+        logger.info('[Canvas] IAM 会话仍失效，强制完整登录后重试换取');
+        const authRes = await CasLoginService.login({ syncAfterLogin: false });
+        if (authRes.status !== 'success') {
+          throw new Error(authRes.message);
+        }
+        return this.exchangeSession(2);
       }
-      return this.exchangeSession(false);
+      throw new Error('统一身份认证会话已失效，请先重新登录后再查看 Canvas。');
     }
     this.jar = jar;
     this.sessionReady = true;
@@ -479,7 +508,7 @@ export class CanvasService {
   private static async ensureSession(): Promise<void> {
     if (this.sessionReady) return;
     if (!this.inflightSession) {
-      this.inflightSession = this.exchangeSession(true).finally(() => {
+      this.inflightSession = this.exchangeSession().finally(() => {
         this.inflightSession = null;
       });
     }
