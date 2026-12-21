@@ -52,31 +52,6 @@
           </ion-item>
         </ion-list>
 
-        <ion-list :inset="true">
-          <ion-item lines="none">
-            <ion-label position="stacked">查教学班余量（课程代码）</ion-label>
-            <ion-input v-model="teachClassCourseCode" placeholder="例如 190206"></ion-input>
-          </ion-item>
-          <ion-button expand="block" fill="outline" @click="queryTeachClasses" :disabled="!teachClassCourseCode.trim()">
-            查询余量
-          </ion-button>
-          <ion-item v-for="t in teachClasses" :key="t.teachClassId" lines="none">
-            <ion-label class="ion-text-wrap">
-              <h3>{{ t.teachClassCode }} · {{ t.teacher }}</h3>
-              <p>{{ t.timeText }} {{ t.campus }}</p>
-              <p>容量 {{ t.capacity }} · 已选 {{ t.enrolled }} · 余量 {{ t.remaining }}</p>
-            </ion-label>
-            <ion-button slot="end" size="small" fill="clear" @click="toggleWatch(t)">
-              {{ watchList.some((w) => w.teachClassId === t.teachClassId) ? '★ 盯余量' : '☆ 盯余量' }}
-            </ion-button>
-          </ion-item>
-          <ion-item v-if="teachClassQueried && !teachClasses.length" lines="none">
-            <ion-label>本轮无可选教学班</ion-label>
-          </ion-item>
-        </ion-list>
-        <p v-if="watchList.length" class="hint">
-          已盯 {{ watchList.length }} 个教学班，打开本页或手动刷新时检查余量，有余量时提示。
-        </p>
       </template>
 
       <!-- 培养方案进度 -->
@@ -145,12 +120,6 @@
         <ion-button expand="block" fill="outline" @click="openZzfw">打开自助服务系统</ion-button>
       </template>
 
-      <ion-toast
-        :is-open="showToast"
-        :message="toastMessage"
-        :duration="3000"
-        @didDismiss="showToast = false"
-      ></ion-toast>
     </ion-content>
   </ion-modal>
 </template>
@@ -172,10 +141,8 @@ import {
   IonList,
   IonItem,
   IonBadge,
-  IonInput,
   IonSpinner,
   IonProgressBar,
-  IonToast,
 } from '@ionic/vue';
 import { closeOutline, refreshOutline } from 'ionicons/icons';
 import {
@@ -183,8 +150,6 @@ import {
   SchemeService,
   LabourService,
   type ElectionSnapshot,
-  type TeachClassInfo,
-  type WatchedTeachClass,
   type SchemeInfo,
   type LabourHours,
 } from '@/services/academic';
@@ -197,14 +162,8 @@ type Segment = 'election' | 'scheme' | 'labour' | 'ranking';
 const segment = ref<Segment>('election');
 const loading = ref(false);
 const error = ref('');
-const showToast = ref(false);
-const toastMessage = ref('');
 
 const election = ref<ElectionSnapshot | null>(null);
-const teachClassCourseCode = ref('');
-const teachClasses = ref<TeachClassInfo[]>([]);
-const teachClassQueried = ref(false);
-const watchList = ref<WatchedTeachClass[]>([]);
 
 const scheme = ref<SchemeInfo | null>(null);
 const labour = ref<LabourHours | null>(null);
@@ -230,14 +189,6 @@ async function loadElection(force = false) {
   }
   const snap = await run(() => ElectionService.fetchSnapshot());
   if (snap) election.value = snap;
-  watchList.value = await ElectionService.getWatchList();
-  // 打开选课页时低频检查一次盯的余量
-  const gained = await ElectionService.checkWatchRemaining().catch(() => []);
-  if (gained.length) {
-    toastMessage.value = `盯的教学班有余量：${gained.map((g) => g.courseName).join('、')}`;
-    showToast.value = true;
-    watchList.value = await ElectionService.getWatchList();
-  }
 }
 
 async function loadScheme() {
@@ -265,32 +216,6 @@ function refreshCurrent() {
 function onSegmentChange(event: CustomEvent) {
   segment.value = event.detail.value as Segment;
   loadCurrent();
-}
-
-async function queryTeachClasses() {
-  const round = election.value?.rounds.find((r) => r.open) ?? election.value?.rounds[0];
-  if (!round) {
-    error.value = '暂无选课轮次';
-    return;
-  }
-  const code = teachClassCourseCode.value.trim();
-  const list = await run(() =>
-    ElectionService.fetchTeachClasses(round.id, code, round.calendarId),
-  );
-  teachClassQueried.value = true;
-  if (list) teachClasses.value = list;
-}
-
-async function toggleWatch(t: TeachClassInfo) {
-  const round = election.value?.rounds.find((r) => r.open) ?? election.value?.rounds[0];
-  watchList.value = await ElectionService.toggleWatch({
-    roundId: round?.id ?? '',
-    courseCode: teachClassCourseCode.value.trim(),
-    courseName: teachClassCourseCode.value.trim(),
-    teachClassId: t.teachClassId,
-    teachClassCode: t.teachClassCode,
-    lastRemaining: t.remaining,
-  });
 }
 
 async function openZzfw() {
