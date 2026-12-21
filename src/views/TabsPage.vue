@@ -2,31 +2,74 @@
   <ion-page>
     <ion-tabs>
       <ion-router-outlet></ion-router-outlet>
-      <!-- 底部托盘：按设置「自定义」的开关与排序渲染（隐藏项不占位），设置固定最后 -->
+      <!-- 底部托盘：开关用 v-if、排序用 flex order，设置固定最后。
+           按钮必须是 ion-tab-bar 的静态直接子节点：IonTabBar 靠遍历子 vnode
+           给 tab-button 注入 _getTabState（getTabs 只递归 children>1 的节点），
+           <template v-for> 的单子 Fragment 不会被注册，点击无响应
+           （2026-12-21 真机 bug：只有静态的设置与普通按钮空教室能点）。 -->
       <ion-tab-bar slot="bottom">
-        <template v-for="tab in visibleTabs" :key="tab.id">
-          <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
-          <button
-            v-if="tab.id === 'classrooms'"
-            type="button"
-            class="classrooms-tab-btn"
-            @click="openClassrooms"
-          >
-            <ion-icon :icon="tabIcons[tab.id]" />
-            <ion-label>{{ tab.label }}</ion-label>
-          </button>
-          <ion-tab-button
-            v-else
-            :tab="tab.id"
-            :href="tab.path ?? undefined"
-            @click="handleTabClick"
-          >
-            <ion-icon :icon="tabIcons[tab.id]" />
-            <ion-label>{{ tab.label }}</ion-label>
-          </ion-tab-button>
-        </template>
+        <ion-tab-button
+          v-if="tabVisibility.schedule"
+          tab="schedule"
+          href="/tabs/schedule"
+          :style="tabStyle('schedule')"
+          @click="handleTabClick"
+        >
+          <ion-icon :icon="calendarOutline" />
+          <ion-label>课表</ion-label>
+        </ion-tab-button>
 
-        <ion-tab-button tab="settings" href="/tabs/settings" @click="handleTabClick">
+        <ion-tab-button
+          v-if="tabVisibility.grades"
+          tab="grades"
+          href="/tabs/grades"
+          :style="tabStyle('grades')"
+          @click="handleTabClick"
+        >
+          <ion-icon :icon="statsChartOutline" />
+          <ion-label>成绩</ion-label>
+        </ion-tab-button>
+
+        <ion-tab-button
+          v-if="tabVisibility.canvas"
+          tab="canvas"
+          href="/tabs/canvas"
+          :style="tabStyle('canvas')"
+          @click="handleTabClick"
+        >
+          <ion-icon :icon="clipboardOutline" />
+          <ion-label>Canvas</ion-label>
+        </ion-tab-button>
+
+        <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
+        <button
+          v-if="tabVisibility.classrooms"
+          type="button"
+          class="classrooms-tab-btn"
+          :style="tabStyle('classrooms')"
+          @click="openClassrooms"
+        >
+          <ion-icon :icon="schoolOutline" />
+          <ion-label>空教室</ion-label>
+        </button>
+
+        <ion-tab-button
+          v-if="tabVisibility.services"
+          tab="services"
+          href="/tabs/services"
+          :style="tabStyle('services')"
+          @click="handleTabClick"
+        >
+          <ion-icon :icon="gridOutline" />
+          <ion-label>校园服务</ion-label>
+        </ion-tab-button>
+
+        <ion-tab-button
+          tab="settings"
+          href="/tabs/settings"
+          :style="{ order: 99 }"
+          @click="handleTabClick"
+        >
           <ion-icon :icon="settingsOutline" />
           <ion-label>设置</ion-label>
         </ion-tab-button>
@@ -92,8 +135,6 @@ import {
   tabVisibilityState as tabVisibility,
   tabOrderState as tabOrder,
   loadTabVisibility,
-  orderedTabs,
-  isTabVisible,
   resolveTabFallback,
   type ToggleableTabId,
 } from '@/services/tabVisibility';
@@ -105,16 +146,15 @@ const router = useRouter();
 // 底部选项卡自定义开关：恢复持久化显隐；当前所在选项卡被关掉时
 // 自动切到仍可见的第一个（全部关掉则去设置，设置常驻）。
 void loadTabVisibility();
-const tabIcons: Record<ToggleableTabId, string> = {
-  schedule: calendarOutline,
-  grades: statsChartOutline,
-  canvas: clipboardOutline,
-  classrooms: schoolOutline,
-  services: gridOutline,
-};
-const visibleTabs = computed(() =>
-  orderedTabs(tabOrder.value).filter((tab) => isTabVisible(tabVisibility.value, tab.id)),
-);
+/** 排序靠 flex order（按钮须静态直挂 ion-tab-bar，见模板注释）。 */
+const tabOrderIndex = computed(() => {
+  const index = {} as Record<ToggleableTabId, number>;
+  tabOrder.value.forEach((id, i) => {
+    index[id] = i;
+  });
+  return index;
+});
+const tabStyle = (id: ToggleableTabId) => ({ order: tabOrderIndex.value[id] ?? 0 });
 watch(tabVisibility, (visibility) => {
   const fallback = resolveTabFallback(route.path, visibility, tabOrder.value);
   if (fallback) void router.replace(fallback);

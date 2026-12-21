@@ -254,7 +254,7 @@ check(
 
 /* ---------- 接线断言 ---------- */
 const tabsPage = readFileSync(resolve('src/views/TabsPage.vue'), 'utf8');
-check('底部托盘有 Canvas 选项卡', tabsPage.includes('canvas: clipboardOutline') && tabsPage.includes('v-for="tab in visibleTabs"'));
+check('底部托盘有 Canvas 选项卡', tabsPage.includes('tab="canvas"') && tabsPage.includes('clipboardOutline') && tabsPage.includes('v-if="tabVisibility.canvas"'));
 const router = readFileSync(resolve('src/router/index.ts'), 'utf8');
 check('路由有 canvas 子路由', router.includes("path: 'canvas'"));
 const settings = readFileSync(resolve('src/views/SettingsView.vue'), 'utf8');

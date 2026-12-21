@@ -143,13 +143,30 @@ check('旧 catalog 路径不干预（由重定向处理）', resolveTabFallback(
 /* ---------- 接线 ---------- */
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8');
 const tabsPage = read('src/views/TabsPage.vue');
-check('TabsPage 按序渲染可见项', tabsPage.includes('v-for="tab in visibleTabs"'));
-check(
-  'TabsPage 可见项过滤隐藏项',
-  tabsPage.includes('orderedTabs(tabOrder.value).filter') &&
-    tabsPage.includes('isTabVisible(tabVisibility.value, tab.id)')
+// 回归（2026-12-21 真机）：tab-button 必须是 ion-tab-bar 静态直接子节点。
+// IonTabBar.getTabs 只递归 children>1 的 vnode，<template v-for> 的单子
+// Fragment 内的 tab-button 不会被注入 _getTabState，点击无响应
+// （当时只有静态的设置与普通按钮空教室能点）。
+const tabBar = tabsPage.slice(
+  tabsPage.indexOf('<ion-tab-bar'),
+  tabsPage.indexOf('</ion-tab-bar>')
 );
-check('TabsPage 设置固定最后无开关', tabsPage.indexOf('tab="settings"') > tabsPage.indexOf('visibleTabs'));
+check('TabsPage 托盘内无 v-for（防 IonTabBar 注册不到按钮）', !tabBar.includes('v-for'));
+for (const id of ['schedule', 'grades', 'canvas', 'services', 'settings']) {
+  check(`TabsPage 静态 tab-button ${id}`, tabBar.includes(`tab="${id}"`));
+}
+check(
+  'TabsPage 开关用 v-if',
+  ['schedule', 'grades', 'canvas', 'classrooms', 'services'].every((id) =>
+    tabBar.includes(`v-if="tabVisibility.${id}"`)
+  )
+);
+check(
+  'TabsPage 排序用 flex order',
+  tabBar.includes(":style=\"tabStyle('schedule')\"") &&
+    tabBar.includes(':style="{ order: 99 }"') &&
+    tabsPage.includes('tabOrderIndex')
+);
 check('TabsPage 当前项被关自动切换', tabsPage.includes('resolveTabFallback(route.path'));
 check(
   '隐藏 Canvas 不停后台同步',

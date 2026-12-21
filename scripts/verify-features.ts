@@ -845,10 +845,11 @@ async function testFeatures() {
     campusSyncSrc.includes('explicitHistorical') &&
     campusSyncSrc.includes('if (!explicitHistorical)'));
   const tabsPageSrc = readFileSync(resolve(process.cwd(), 'src/views/TabsPage.vue'), 'utf-8');
-  check('接线：底部托盘按开关与排序渲染、设置固定最后，服务目录已合并',
-    tabsPageSrc.includes('v-for="tab in visibleTabs"') &&
-    tabsPageSrc.includes('orderedTabs(tabOrder.value).filter') &&
-    tabsPageSrc.indexOf('visibleTabs') < tabsPageSrc.indexOf('tab="settings"') &&
+  check('接线：底部托盘静态按钮按开关与排序渲染、设置固定最后，服务目录已合并',
+    !tabsPageSrc.slice(tabsPageSrc.indexOf('<ion-tab-bar'), tabsPageSrc.indexOf('</ion-tab-bar>')).includes('v-for') &&
+    tabsPageSrc.includes('v-if="tabVisibility.schedule"') &&
+    tabsPageSrc.includes(":style=\"tabStyle('services')\"") &&
+    tabsPageSrc.includes(':style="{ order: 99 }"') &&
     tabsPageSrc.includes('classrooms-tab-btn') &&
     !tabsPageSrc.includes('tab="catalog"'));
   const campusServicesSrc = readFileSync(resolve(process.cwd(), 'src/views/CampusServicesView.vue'), 'utf-8');
