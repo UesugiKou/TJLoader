@@ -92,7 +92,7 @@ export const CAMPUS_KEY_LINKS: readonly CampusKeyLink[] = [
   {
     name: '自助复印系统',
     domain: 'zzfw.tongji.edu.cn',
-    url: 'https://zzfw.tongji.edu.cn/',
+    url: 'https://zzfw.tongji.edu.cn/wec-self-print-app-console/mobile.html',
     desc: '自助复印 / 电子证明文件自助打印',
     campusNetworkOnly: true,
   },

@@ -89,6 +89,22 @@
             </ion-label>
             <ion-badge color="success">应用内预约</ion-badge>
           </ion-item>
+          <ion-item button :detail="true" class="service-item" @click="showAcademic = true">
+            <ion-icon :icon="schoolOutline" slot="start" color="primary"></ion-icon>
+            <ion-label class="service-label">
+              <h2 class="service-name">教务查询</h2>
+              <p class="service-desc">选课追踪、全校课表、培养方案、劳动学时、专业排名</p>
+            </ion-label>
+            <ion-badge color="primary">应用内查询</ion-badge>
+          </ion-item>
+          <ion-item button :detail="true" class="service-item" @click="showShuttle = true">
+            <ion-icon :icon="busOutline" slot="start" color="tertiary"></ion-icon>
+            <ion-label class="service-label">
+              <h2 class="service-name">嘉定校区班车</h2>
+              <p class="service-desc">各线路下一班与时刻表、乘车点与预约规则</p>
+            </ion-label>
+            <ion-badge color="tertiary">时刻表</ion-badge>
+          </ion-item>
         </ion-list>
 
         <ion-list :inset="true" v-if="calendarItems.length">
@@ -232,6 +248,8 @@
         :is-open="showLibrarySpace"
         @dismiss="showLibrarySpace = false"
       />
+      <academic-modal :is-open="showAcademic" @dismiss="showAcademic = false" />
+      <shuttle-modal :is-open="showShuttle" @dismiss="showShuttle = false" />
 
 
       <ion-toast
@@ -285,11 +303,14 @@ import {
   arrowBackOutline,
   funnelOutline,
   closeOutline,
+  busOutline,
 } from 'ionicons/icons';
 import { NativeService, ImpactStyle } from '@/services/native';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { CAMPUS_KEY_LINKS, type CampusKeyLink } from '@/services/campusLinks';
 import LibrarySpaceModal from '@/components/campus/LibrarySpaceModal.vue';
+import AcademicModal from '@/components/campus/AcademicModal.vue';
+import ShuttleModal from '@/components/campus/ShuttleModal.vue';
 import { upcomingCalendarEvents } from '@/services/schoolCalendar';
 import {
   SOURCE_SYSTEM_SHORT_LABELS,
@@ -307,6 +328,8 @@ const isGuestRoute = computed(() => route.path.startsWith('/guest'));
 // 合并页分区：关键网址 / 服务目录。游客目录入口与旧 /tabs/catalog
 // 重定向带 section=catalog 时直达服务目录。
 const showLibrarySpace = ref(false);
+const showAcademic = ref(false);
+const showShuttle = ref(false);
 const calendarItems = computed(() => upcomingCalendarEvents());
 const section = ref<'links' | 'catalog'>(
   route.query.section === 'catalog' || isGuestRoute.value ? 'catalog' : 'links'

@@ -56,6 +56,18 @@ export const CACHE_MODULES: CacheModule[] = [
     keys: ['cached_classrooms', 'cached_classrooms_updated_at'],
   },
   {
+    id: 'election',
+    label: '选课',
+    updatedAtKey: null,
+    keys: ['election_snapshot'],
+  },
+  {
+    id: 'arrangement',
+    label: '全校课表',
+    updatedAtKey: null,
+    keys: ['arrangement_courses_122', 'arrangement_courses_123'],
+  },
+  {
     id: 'canvas',
     label: 'Canvas',
     updatedAtKey: null,

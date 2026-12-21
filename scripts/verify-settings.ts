@@ -32,7 +32,7 @@ check('手动浅色不随系统深', resolveEffectiveTheme('light', true) === 'l
 
 /* ---------- 缓存清除白名单 ---------- */
 const keys = allCacheKeys();
-check('五模块齐全', CACHE_MODULES.map((m) => m.id).join(',') === 'schedule,exams,grades,classrooms,canvas');
+check('缓存模块齐全', CACHE_MODULES.map((m) => m.id).join(',') === 'schedule,exams,grades,classrooms,election,arrangement,canvas');
 for (const k of [
   'cached_courses', 'cached_exams', 'cached_grades', 'cached_classrooms', 'canvas_snapshot',
   'cached_courses_updated_at', 'canvas_sync_last_success_at', ...CACHE_THROTTLE_KEYS,
