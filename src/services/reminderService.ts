@@ -30,7 +30,7 @@ export interface BuildClassReminderOptions {
   minutesBefore?: number;
   /** 只调度未来多少天内的课程（默认 14，受 iOS 64 条上限约束） */
   daysAhead?: number;
-  /** 最多调度条数（默认 24；配额：课前 24 + 勿扰 24 + Canvas 截止 16 = iOS 64 条上限） */
+  /** 最多调度条数（默认 20；配额：课前 20 + 勿扰 20 + Canvas 截止 16 + 自定义日程 8 = iOS 64 条上限） */
   maxCount?: number;
   /** 当前时间（仅测试注入） */
   now?: Date;
@@ -38,7 +38,7 @@ export interface BuildClassReminderOptions {
 
 export const CLASS_REMINDER_MINUTES_BEFORE = 15;
 export const CLASS_REMINDER_DAYS_AHEAD = 14;
-export const CLASS_REMINDER_MAX_COUNT = 24;
+export const CLASS_REMINDER_MAX_COUNT = 20;
 
 /** 原生通知错误映射为中文提示（不把 UNErrorDomain 等原文抛给用户）。 */
 export function mapNotificationError(err: unknown, action: string): Error {

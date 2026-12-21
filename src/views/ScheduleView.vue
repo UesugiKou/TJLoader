@@ -73,6 +73,44 @@
         <!-- 功能 2：下一节课 + 倒计时 -->
         <next-class-card />
 
+        <!-- 置顶班车：倒计时，到时自动取消 -->
+        <ion-card v-if="pinnedShuttle" class="pinned-shuttle-card">
+          <ion-card-content>
+            <div class="pinned-row">
+              <ion-icon :icon="busOutline" color="primary"></ion-icon>
+              <div class="pinned-main">
+                <div class="pinned-title">{{ pinnedShuttle.time }} {{ pinnedShuttle.lineName }}</div>
+                <div class="pinned-sub">{{ pinnedShuttle.directionLabel }} · {{ pinnedShuttle.from }}</div>
+              </div>
+              <ion-badge color="primary">{{ pinnedCountdown }}</ion-badge>
+              <ion-button size="small" fill="clear" @click="unpinShuttle">取消置顶</ion-button>
+            </div>
+          </ion-card-content>
+        </ion-card>
+
+        <!-- 时间表叠加：班车班次开关（默认关） -->
+        <div class="overlay-bar">
+          <span>叠加班车班次</span>
+          <ion-toggle :checked="shuttleOverlay" @ionChange="onShuttleOverlayChange($event)" aria-label="叠加班车班次" />
+          <ion-button size="small" fill="clear" @click="openEventEditor(null)">添加日程</ion-button>
+        </div>
+        <div v-if="shuttleOverlay" class="shuttle-overlay">
+          <div v-if="upcomingDepartures.length === 0" class="empty-day">
+            <ion-text color="medium">今日剩余班次已无</ion-text>
+          </div>
+          <button
+            v-for="dep in upcomingDepartures"
+            :key="`${dep.lineId}-${dep.directionLabel}-${dep.time}`"
+            type="button"
+            class="departure-row"
+            @click="pinDeparture(dep)"
+          >
+            <span class="dep-time">{{ dep.time }}</span>
+            <span class="dep-main">{{ dep.lineName }} · {{ dep.directionLabel }}</span>
+            <span class="dep-pin">置顶</span>
+          </button>
+        </div>
+
         <!-- 若已有缓存数据但本次刷新解析失败，顶部展示可重试错误条（不丢失已渲染课表） -->
         <div v-if="scheduleStore.error && scheduleStore.courses.length > 0" class="inline-error-banner" role="alert">
           <div class="inline-error-content">
@@ -100,7 +138,7 @@
         />
 
         <view-state-panel
-          v-else-if="scheduleStore.courses.length === 0"
+          v-else-if="scheduleStore.courses.length === 0 && customEvents.length === 0"
           state="empty"
           :icon="calendarOutline"
           title="暂无课表数据"
@@ -189,6 +227,20 @@
                   </div>
                 </div>
 
+                <!-- 自定义日程块（虚线边框与课程区分） -->
+                <div
+                  v-for="occ in weekCustomOccurrences"
+                  :key="`${occ.event.id}-${occ.date}`"
+                  class="course-tile custom-event-tile"
+                  :style="getCustomTileStyle(occ)"
+                  @click="openEventEditor(occ.event)"
+                >
+                  <div class="tile-inner">
+                    <div class="tile-name">{{ occ.event.title }}</div>
+                    <div class="tile-location" v-if="occ.event.location">{{ occ.event.location }}</div>
+                  </div>
+                </div>
+
                 <!-- 当前时间红线：仅查看当前周且当前时间在节次时段内时显示 -->
                 <div
                   v-if="timeLineTopPercent !== null"
@@ -257,6 +309,32 @@
                   <ion-icon :icon="timeOutline"></ion-icon>
                   <span>{{ course.startTime }} - {{ course.endTime }}</span>
                 </div>
+              </ion-card-content>
+            </ion-card>
+
+            <ion-card
+              v-for="occ in customOccurrencesByDay(listDay)"
+              :key="`ce-${occ.event.id}-${occ.date}`"
+              class="course-card custom-event-card"
+              button
+              @click="openEventEditor(occ.event)"
+            >
+              <ion-card-header>
+                <div class="course-card-top">
+                  <ion-card-title class="course-title">{{ occ.event.title }}</ion-card-title>
+                  <ion-badge color="tertiary">日程</ion-badge>
+                </div>
+              </ion-card-header>
+              <ion-card-content>
+                <div class="course-info-row" v-if="occ.event.location">
+                  <ion-icon :icon="locationOutline"></ion-icon>
+                  <span>{{ occ.event.location }}</span>
+                </div>
+                <div class="course-time-row">
+                  <ion-icon :icon="timeOutline"></ion-icon>
+                  <span>{{ minutesText(occ.startMinutes) }} - {{ minutesText(occ.endMinutes) }}</span>
+                </div>
+                <div class="course-info-row" v-if="occ.event.note"><span>{{ occ.event.note }}</span></div>
               </ion-card-content>
             </ion-card>
             </ion-list>
@@ -445,6 +523,14 @@
       </ion-modal>
 
       <!-- ====================== 课程详情模态弹窗 ====================== -->
+      <custom-event-editor-modal
+        :is-open="showEventEditor"
+        :event="editingEvent"
+        @dismiss="showEventEditor = false"
+        @save="saveCustomEvent"
+        @delete="deleteCustomEvent"
+      />
+
       <ion-modal :is-open="selectedCourse !== null" @didDismiss="onCourseDetailDismiss" class="course-detail-modal">
         <ion-header>
           <ion-toolbar color="primary">
@@ -798,6 +884,7 @@ import {
   schoolOutline,
   alertCircleOutline,
   imageOutline,
+  busOutline,
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { useScheduleStore } from '@/stores/schedule';
@@ -828,6 +915,27 @@ import type { CalendarSyncRecord } from '@/services/calendarSync';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
 import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
 import NextClassCard from '@/components/schedule/NextClassCard.vue';
+import CustomEventEditorModal from '@/components/schedule/CustomEventEditorModal.vue';
+import {
+  loadCustomEvents,
+  saveCustomEvents,
+  expandCustomEvents,
+  toDateKey,
+  parseDateKey,
+  type CustomScheduleEvent,
+  type CustomScheduleEventOccurrence,
+} from '@/services/customEvents';
+import {
+  departuresForDate,
+  getShuttleOverlayEnabled,
+  setShuttleOverlayEnabled,
+  loadPinnedShuttle,
+  pinShuttle,
+  clearPinnedShuttle,
+  pinnedDepartureAt,
+  type ShuttleDeparture,
+  type PinnedShuttle,
+} from '@/services/shuttle';
 import {
   currentWeekNumber,
   currentTimeLineTopPercent,
@@ -1253,6 +1361,106 @@ const getCoursesByDay = (day: number): Course[] => {
     .filter((c) => c.dayOfWeek === day)
     .sort((a, b) => a.startSection - b.startSection);
 };
+
+/* ---------- 自定义日程 + 班车叠加/置顶（2026-12-21） ---------- */
+const customEvents = ref<CustomScheduleEvent[]>([]);
+const showEventEditor = ref(false);
+const editingEvent = ref<CustomScheduleEvent | null>(null);
+const shuttleOverlay = ref(false);
+const pinnedShuttle = ref<PinnedShuttle | null>(null);
+
+const weekRange = computed(() => {
+  const termStart = parseDateKey(scheduleStore.termStartDate.slice(0, 10)) ?? new Date();
+  const monday = new Date(termStart);
+  monday.setDate(termStart.getDate() + (scheduleStore.currentWeek - 1) * 7);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { start: toDateKey(monday), end: toDateKey(sunday) };
+});
+const weekCustomOccurrences = computed<CustomScheduleEventOccurrence[]>(() =>
+  expandCustomEvents(customEvents.value, weekRange.value.start, weekRange.value.end, scheduleStore.termStartDate)
+);
+const customOccurrencesByDay = (day: number) =>
+  weekCustomOccurrences.value.filter((o) => o.dayOfWeek === day);
+const minutesText = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const getCustomTileStyle = (occ: CustomScheduleEventOccurrence) => {
+  const colWidthPct = 100 / 7;
+  const dayStart = 8 * 60;
+  const dayEnd = 20 * 60 + 55;
+  const gridHeightPx = 11 * 54;
+  const topPx = Math.max(0, ((occ.startMinutes - dayStart) / (dayEnd - dayStart)) * gridHeightPx);
+  const heightPx = Math.max(24, ((occ.endMinutes - occ.startMinutes) / (dayEnd - dayStart)) * gridHeightPx - 4);
+  return {
+    left: `calc(${(occ.dayOfWeek - 1) * colWidthPct}% + 1px)`,
+    width: `calc(${colWidthPct}% - 2px)`,
+    top: `${topPx + 2}px`,
+    height: `${heightPx}px`,
+  };
+};
+const openEventEditor = (event: CustomScheduleEvent | null) => {
+  editingEvent.value = event;
+  showEventEditor.value = true;
+};
+const saveCustomEvent = async (event: CustomScheduleEvent) => {
+  const list = [...customEvents.value];
+  const idx = list.findIndex((e) => e.id === event.id);
+  if (idx >= 0) list[idx] = event;
+  else list.push(event);
+  customEvents.value = list;
+  showEventEditor.value = false;
+  await saveCustomEvents(list);
+};
+const deleteCustomEvent = async (id: string) => {
+  customEvents.value = customEvents.value.filter((e) => e.id !== id);
+  showEventEditor.value = false;
+  await saveCustomEvents(customEvents.value);
+};
+
+const upcomingDepartures = computed<ShuttleDeparture[]>(() => {
+  const nowMin = now.value.getHours() * 60 + now.value.getMinutes();
+  const seen = new Set<string>();
+  return departuresForDate(now.value)
+    .filter((d) => d.minutes >= nowMin)
+    .filter((d) => {
+      const key = `${d.lineId}|${d.directionLabel}`;
+      const count = [...seen].filter((k) => k === key).length;
+      seen.add(key);
+      return count < 2;
+    })
+    .slice(0, 30);
+});
+const onShuttleOverlayChange = async (ev: CustomEvent) => {
+  shuttleOverlay.value = !!ev.detail.checked;
+  await setShuttleOverlayEnabled(shuttleOverlay.value);
+};
+const pinDeparture = async (dep: ShuttleDeparture) => {
+  const pin: PinnedShuttle = { ...dep, date: toDateKey(now.value) };
+  pinnedShuttle.value = pin;
+  await pinShuttle(pin);
+};
+const unpinShuttle = async () => {
+  pinnedShuttle.value = null;
+  await clearPinnedShuttle();
+};
+const pinnedCountdown = computed(() => {
+  if (!pinnedShuttle.value) return '';
+  const diffMs = pinnedDepartureAt(pinnedShuttle.value).getTime() - now.value.getTime();
+  if (diffMs <= 0) return '已到时';
+  const mins = Math.ceil(diffMs / 60000);
+  return mins >= 60 ? `${Math.floor(mins / 60)} 小时 ${mins % 60} 分` : `${mins} 分钟后`;
+});
+watch(now, async () => {
+  if (pinnedShuttle.value && pinnedDepartureAt(pinnedShuttle.value) <= now.value) {
+    pinnedShuttle.value = null;
+    await clearPinnedShuttle();
+  }
+});
+void (async () => {
+  customEvents.value = await loadCustomEvents();
+  shuttleOverlay.value = await getShuttleOverlayEnabled();
+  pinnedShuttle.value = await loadPinnedShuttle();
+})();
 
 const changeWeek = async (delta: number) => {
   await NativeService.impact(ImpactStyle.Light);
@@ -2212,4 +2420,30 @@ const getUrgencyColor = (level: string): string => {
 .dedicated-toggle-item ion-toggle { margin-top: 2px; flex-shrink: 0; }
 :global(:root.tj-theme-dark) .today-dot { background: var(--ion-color-primary-shade); }
 :global(:root.tj-theme-dark) .weekday-chip.active { background: var(--ion-color-primary-shade); }
+.custom-event-tile {
+  background-color: rgba(112, 64, 160, 0.16);
+  border: 1.5px dashed #7040a0;
+  color: var(--tj-text-primary);
+  z-index: 3;
+}
+.custom-event-card { border-left: 4px dashed #7040a0; }
+.overlay-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 16px; font-size: 14px;
+}
+.overlay-bar ion-button { margin-left: auto; }
+.shuttle-overlay { padding: 0 16px 8px; }
+.departure-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 4px; background: transparent; border: none;
+  border-bottom: 1px solid var(--ion-color-light-shade, #e0e0e0);
+  color: inherit; text-align: left; cursor: pointer; font-size: 14px;
+}
+.dep-time { font-weight: 600; min-width: 44px; }
+.dep-main { flex: 1; }
+.dep-pin { color: var(--ion-color-primary); }
+.pinned-row { display: flex; align-items: center; gap: 10px; }
+.pinned-main { flex: 1; }
+.pinned-title { font-weight: 600; }
+.pinned-sub { font-size: 13px; color: var(--ion-color-medium); }
 </style>

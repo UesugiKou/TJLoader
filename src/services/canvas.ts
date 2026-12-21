@@ -305,7 +305,7 @@ export function shouldCanvasAutoSync(
 export const CANVAS_REMINDER_TIERS_MS = [24 * 60 * 60 * 1000, 3 * 60 * 60 * 1000] as const;
 /**
  * 最多调度条数。iOS 待触发本地通知上限 64 条，配额再分配：
- * 课前 24 + 勿扰 24 + Canvas 截止 16 = 64。
+ * 课前 20 + 勿扰 20 + Canvas 截止 16 + 自定义日程 8 = 64。
  */
 export const CANVAS_REMINDER_MAX_COUNT = 16;
 

@@ -5,6 +5,11 @@
  * 寒暑假/节假日另行安排，以学校通知为准。
  */
 
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { StorageService } from './storage';
+import { ReminderService } from './reminderService';
+
 export type ShuttleDayType = 'weekday' | 'weekend' | 'holiday' | 'daily';
 
 export interface ShuttleSchedule {
@@ -438,4 +443,108 @@ export function nextBus(direction: ShuttleDirection, now: Date = new Date()): Ne
 /** 当天全部班次（纯函数）。 */
 export function todayTimes(direction: ShuttleDirection, now: Date = new Date()): string[] {
   return scheduleForDay(direction, now)?.times ?? [];
+}
+
+/* ---------- 时间表叠加与置顶班次（Kou 2026-12-21） ---------- */
+
+export interface ShuttleDeparture {
+  lineId: string;
+  lineName: string;
+  directionLabel: string;
+  from: string;
+  /** HH:mm */
+  time: string;
+  minutes: number;
+}
+
+/** 某日全部班次（纯函数，按时间排序）。 */
+export function departuresForDate(date: Date): ShuttleDeparture[] {
+  const out: ShuttleDeparture[] = [];
+  for (const line of SHUTTLE_LINES) {
+    for (const dir of line.directions) {
+      for (const t of todayTimes(dir, date)) {
+        const [h, m] = t.split(':').map(Number);
+        out.push({
+          lineId: line.id,
+          lineName: line.name,
+          directionLabel: dir.label,
+          from: dir.from,
+          time: t,
+          minutes: h * 60 + m,
+        });
+      }
+    }
+  }
+  out.sort((a, b) => a.minutes - b.minutes || a.lineName.localeCompare(b.lineName));
+  return out;
+}
+
+/** 叠加显示开关（默认关，保持 stable 默认体验）。 */
+const OVERLAY_KEY = 'shuttle_overlay_enabled';
+export async function getShuttleOverlayEnabled(): Promise<boolean> {
+  return (await StorageService.get<boolean>(OVERLAY_KEY)) === true;
+}
+export async function setShuttleOverlayEnabled(enabled: boolean): Promise<void> {
+  await StorageService.set(OVERLAY_KEY, enabled);
+}
+
+export interface PinnedShuttle extends ShuttleDeparture {
+  /** YYYY-MM-DD */
+  date: string;
+}
+
+const PIN_KEY = 'shuttle_pinned_departure';
+const PIN_NOTIFICATION_ID = 987654321;
+
+export function pinnedDepartureAt(pin: PinnedShuttle): Date {
+  const [y, mo, d] = pin.date.split('-').map(Number);
+  return new Date(y, mo - 1, d, Math.floor(pin.minutes / 60), pin.minutes % 60);
+}
+
+/** 置顶班次是否已到时（到时自动取消置顶）。 */
+export function isPinnedExpired(pin: PinnedShuttle, now: Date = new Date()): boolean {
+  return pinnedDepartureAt(pin).getTime() <= now.getTime();
+}
+
+export async function loadPinnedShuttle(): Promise<PinnedShuttle | null> {
+  const pin = await StorageService.get<PinnedShuttle>(PIN_KEY);
+  if (!pin || !pin.date || !pin.time) return null;
+  if (isPinnedExpired(pin)) {
+    await clearPinnedShuttle();
+    return null;
+  }
+  return pin;
+}
+
+/** 置顶一班：持久化 + 提前 10 分钟本地提醒（已过提醒点则到时提醒）。 */
+export async function pinShuttle(pin: PinnedShuttle): Promise<void> {
+  await StorageService.set(PIN_KEY, pin);
+  if (!Capacitor.isNativePlatform()) return;
+  await LocalNotifications.cancel({ notifications: [{ id: PIN_NOTIFICATION_ID }] }).catch(
+    () => undefined
+  );
+  if (!(await ReminderService.checkPermissionGranted())) return;
+  const at = pinnedDepartureAt(pin);
+  const remindAt = new Date(at.getTime() - 10 * 60000);
+  const scheduleAt = remindAt > new Date() ? remindAt : at;
+  if (scheduleAt <= new Date()) return;
+  await LocalNotifications.schedule({
+    notifications: [
+      {
+        id: PIN_NOTIFICATION_ID,
+        title: '班车提醒',
+        body: `${pin.time} ${pin.lineName} ${pin.directionLabel}（${pin.from}）`,
+        schedule: { at: scheduleAt },
+      },
+    ],
+  }).catch(() => undefined);
+}
+
+export async function clearPinnedShuttle(): Promise<void> {
+  await StorageService.remove(PIN_KEY);
+  if (Capacitor.isNativePlatform()) {
+    await LocalNotifications.cancel({ notifications: [{ id: PIN_NOTIFICATION_ID }] }).catch(
+      () => undefined
+    );
+  }
 }
