@@ -90,12 +90,33 @@
           </ion-card-content>
         </ion-card>
 
-        <!-- 功能 4：GPA 计算器（输入假定成绩推算总 GPA 变化；不修改已同步成绩） -->
-        <gpa-calculator
-          :current-gpa="summary.gpa"
-          :total-credits="summary.totalCredits"
-          :courses="gradesStore.grades"
-        />
+        <!-- 教务查询入口（劳动学时/培养方案/选课只读/专业排名，不依赖校园服务页） -->
+        <ion-card class="academic-entry-card">
+          <ion-card-content>
+            <ion-item lines="none" button detail @click="showAcademic = true">
+              <ion-label>
+                教务查询
+                <p>劳动学时、培养方案进度、选课追踪、专业排名</p>
+              </ion-label>
+            </ion-item>
+          </ion-card-content>
+        </ion-card>
+
+        <!-- 功能 4：GPA 计算器（默认折叠，点开才展开） -->
+        <ion-card class="gpa-collapse-card">
+          <ion-card-content>
+            <ion-item lines="none" button :detail="false" @click="showGpaCalculator = !showGpaCalculator">
+              <ion-label>GPA 计算器</ion-label>
+              <ion-icon slot="end" :icon="showGpaCalculator ? chevronUpOutline : chevronDownOutline"></ion-icon>
+            </ion-item>
+            <gpa-calculator
+              v-if="showGpaCalculator"
+              :current-gpa="summary.gpa"
+              :total-credits="summary.totalCredits"
+              :courses="gradesStore.grades"
+            />
+          </ion-card-content>
+        </ion-card>
 
         <!-- 筛选与排序控制区 -->
         <div class="controls-panel">
@@ -257,7 +278,8 @@
         </div>
       </template>
     </ion-content>
-  </ion-page>
+    <academic-modal :is-open="showAcademic" @dismiss="showAcademic = false" />
+</ion-page>
 </template>
 
 <script setup lang="ts">
@@ -280,7 +302,9 @@ import {
   IonRefresher,
   IonRefresherContent,
 } from '@ionic/vue';
-import { refreshOutline, statsChartOutline, alertCircleOutline, funnelOutline, closeOutline } from 'ionicons/icons';
+import { refreshOutline, statsChartOutline, alertCircleOutline, funnelOutline, closeOutline, chevronDownOutline,
+  chevronUpOutline,
+} from 'ionicons/icons';
 import { useGradesStore } from '@/stores/grades';
 import type { Grade } from '@/types/campus';
 import { NativeService, ImpactStyle, NotificationType } from '@/services/native';
@@ -299,11 +323,14 @@ import { formatTermShortLabel } from '@/utils/termOptions';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
 import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
 import GpaCalculator from '@/components/grades/GpaCalculator.vue';
+import AcademicModal from '@/components/campus/AcademicModal.vue';
 
 const gradesStore = useGradesStore();
 
 const sortBy = ref<GradeSortKey>('serial');
 const showFilterPanel = ref(false);
+const showAcademic = ref(false);
+const showGpaCalculator = ref(false);
 const filterSelection = ref<GradeFilterSelection>(emptyGradeFilterSelection());
 
 type FilterCategoryKey = keyof GradeFilterSelection;

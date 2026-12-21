@@ -137,6 +137,7 @@ check(
 check('设置页永不回退', resolveTabFallback(SETTINGS_TAB_PATH, {
   schedule: false, grades: false, canvas: false, classrooms: false, services: false,
 }) === null);
+check('校园服务隐藏时仍可直达（设置页入口）', resolveTabFallback('/tabs/services', { ...defaults, services: false }) === null);
 check('非选项卡路径不干预', resolveTabFallback('/guest', defaults) === null);
 check('旧 catalog 路径不干预（由重定向处理）', resolveTabFallback('/tabs/catalog', defaults) === null);
 

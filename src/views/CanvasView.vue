@@ -395,12 +395,14 @@ async function maybeRequestReminderPermission() {
 async function enterPage() {
   await loadCache();
   void maybeRequestReminderPermission();
-  if (!authStore.isLoggedIn || isSyncing.value) return;
+  if (!authStore.canEnterFullTabs || isSyncing.value) return;
   isSyncing.value = true;
   try {
     const fresh = await CanvasService.maybeAutoSync('打开 Canvas 页');
     if (fresh) {
       snapshot.value = fresh;
+      error.value = '';
+    } else if (snapshot.value) {
       error.value = '';
     }
   } finally {
@@ -413,10 +415,11 @@ onIonViewWillEnter(enterPage);
 
 async function handleManualRefresh() {
   if (isSyncing.value) return;
-  if (!authStore.isLoggedIn) {
+  if (!authStore.canEnterFullTabs) {
     error.value = '未登录，请先在设置中完成登录。';
     return;
   }
+  // 会话过期但已保存凭据：sync 内部会自动完整登录换取 Canvas 会话后重试
   isSyncing.value = true;
   error.value = '';
   try {

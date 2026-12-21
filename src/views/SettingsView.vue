@@ -185,6 +185,15 @@
         </ion-card-content>
       </ion-card>
 
+      <!-- 校园服务入口：选项卡被隐藏时也能从这里打开（教务查询/班车等子页在其下） -->
+      <ion-card>
+        <ion-card-content>
+          <ion-item lines="none" button detail @click="router.push('/tabs/services')">
+            <ion-label>校园服务</ion-label>
+          </ion-item>
+        </ion-card-content>
+      </ion-card>
+
 <!-- 外观与自定义：主题三选项 + 底部选项卡开关与排序（设置固定最后） -->
       <ion-card>
         <ion-card-header>

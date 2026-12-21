@@ -142,6 +142,9 @@ export function resolveTabFallback(
 ): string | null {
   const tab = TOGGLEABLE_TABS.find((t) => t.path === path);
   if (!tab || isTabVisible(visibility, tab.id)) return null;
+  // 校园服务承载教务查询/班车等子页：选项卡隐藏时仍允许从设置页入口直达，
+  // 避免入口丢失导致整页打不开（2026-12-21 Kou 真机）。
+  if (tab.id === 'services') return null;
   return firstVisibleTabPath(visibility, order);
 }
 

@@ -44,9 +44,10 @@
       </ion-toolbar>
 
       <!-- 学期切换行（紧凑一行）：左学期名 + 当前徽标，右缓存小字 + 下拉箭头，整行可点 -->
-      <button
+      <div
         v-if="termOptions.length > 0"
-        type="button"
+        role="button"
+        tabindex="0"
         class="term-selector-bar"
         @click="showTermPicker = true"
       >
@@ -57,7 +58,7 @@
           :updated-at="activeSegment === 'schedule' ? scheduleStore.lastUpdatedAt : campusStore.examsLastUpdatedAt"
         />
         <ion-icon :icon="chevronDownOutline" class="term-picker-chevron"></ion-icon>
-      </button>
+      </div>
       <div v-else class="cache-bar">
         <cache-age-label
           :updated-at="activeSegment === 'schedule' ? scheduleStore.lastUpdatedAt : campusStore.examsLastUpdatedAt"
@@ -93,7 +94,7 @@
 
         <!-- 班车班次在独立班车页浏览/选班置顶，课表页只留置顶卡片 -->
         <div class="overlay-bar">
-          <ion-button size="small" fill="clear" @click="openEventEditor(null)">添加日程</ion-button>
+          <ion-button size="small" fill="outline" @click="openEventEditor(null)">添加日程</ion-button>
         </div>
 
         <!-- 若已有缓存数据但本次刷新解析失败，顶部展示可重试错误条（不丢失已渲染课表） -->
@@ -503,13 +504,6 @@
       </ion-modal>
 
       <!-- ====================== 课程详情模态弹窗 ====================== -->
-      <custom-event-editor-modal
-        :is-open="showEventEditor"
-        :event="editingEvent"
-        @dismiss="showEventEditor = false"
-        @save="saveCustomEvent"
-        @delete="deleteCustomEvent"
-      />
 
       <ion-modal :is-open="selectedCourse !== null" @didDismiss="onCourseDetailDismiss" class="course-detail-modal">
         <ion-header>
@@ -636,7 +630,7 @@
         </ion-header>
 
         <ion-content class="ion-padding">
-          <ion-item-divider class="ion-margin-top">
+          <ion-item-divider class="export-section-title">
             <ion-label>导入课程选择（{{ selectedImportGroupCount }}/{{ importGroups.length }} 门）</ion-label>
             <ion-button slot="end" fill="clear" size="small" @click="handleSelectAllImportCourses">
               全选课程
@@ -706,7 +700,7 @@
             导出课表图片（.png）
           </ion-button>
 
-          <ion-item-divider class="ion-margin-top">
+          <ion-item-divider class="export-section-title">
             <ion-label>同步到系统日历</ion-label>
           </ion-item-divider>
 
@@ -809,6 +803,13 @@
         @didDismiss="showToast = false"
       ></ion-toast>
     </ion-content>
+  <custom-event-editor-modal
+        :is-open="showEventEditor"
+        :event="editingEvent"
+        @dismiss="showEventEditor = false"
+        @save="saveCustomEvent"
+        @delete="deleteCustomEvent"
+      />
   </ion-page>
 </template>
 
@@ -904,6 +905,7 @@ import {
   parseDateKey,
   type CustomScheduleEvent,
   type CustomScheduleEventOccurrence,
+  teachingWeekOf,
 } from '@/services/customEvents';
 import {
   loadPinnedShuttle,
@@ -1384,6 +1386,13 @@ const saveCustomEvent = async (event: CustomScheduleEvent) => {
   customEvents.value = list;
   showEventEditor.value = false;
   await saveCustomEvents(list);
+  // 保存后跳到日程所在教学周并提示，避免建了却看不见
+  const week = teachingWeekOf(parseDateKey(event.startDate) ?? new Date(), scheduleStore.termStartDate);
+  if (week !== null && week >= 1 && week <= scheduleStore.totalWeeks) {
+    scheduleStore.setWeek(week);
+  }
+  toastMessage.value = `日程「${event.title}」已保存`;
+  showToast.value = true;
 };
 const deleteCustomEvent = async (id: string) => {
   customEvents.value = customEvents.value.filter((e) => e.id !== id);
@@ -1721,13 +1730,14 @@ const getUrgencyColor = (level: string): string => {
   background: var(--tj-surface-card);
   font-size: 13px;
   text-align: left;
+  color: var(--tj-text-primary);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
 .term-picker-text {
   font-weight: 600;
-  color: var(--tj-text-primary, var(--tj-text-secondary));
+  color: var(--tj-text-primary);
   white-space: nowrap;
 }
 
@@ -1744,6 +1754,10 @@ const getUrgencyColor = (level: string): string => {
 .term-picker-chevron {
   font-size: 14px;
   flex-shrink: 0;
+  color: var(--tj-text-secondary);
+}
+.term-selector-bar .cache-age-label {
+  color: var(--tj-text-muted);
 }
 
 .term-picker-list {
@@ -1766,6 +1780,45 @@ const getUrgencyColor = (level: string): string => {
 .term-option-check {
   font-size: 18px;
   margin-left: 8px;
+}
+
+/* 导出与同步弹窗：分区标题去灰条、字号间距与全 app 一致 */
+.export-modal .export-section-title {
+  --background: transparent;
+  --color: var(--tj-text-primary);
+  --padding-start: 0;
+  --inner-padding-end: 0;
+  margin-top: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.export-modal .import-course-list ion-label {
+  font-size: 15px;
+  color: var(--tj-text-primary);
+}
+.export-modal .import-course-list ion-label p {
+  font-size: 13px;
+  color: var(--tj-text-muted);
+}
+.export-modal .sync-status {
+  font-size: 13px;
+  color: var(--tj-text-secondary);
+  margin: 8px 0 4px;
+}
+.export-modal .sync-note {
+  font-size: 12px;
+  color: var(--tj-text-muted);
+  margin: 0 0 8px;
+}
+.export-modal .dedicated-toggle-item ion-label {
+  font-size: 15px;
+  color: var(--tj-text-primary);
+}
+.export-modal .dedicated-toggle-item ion-label p {
+  font-size: 13px;
+  color: var(--tj-text-muted);
 }
 
 .term-picker-hint {
