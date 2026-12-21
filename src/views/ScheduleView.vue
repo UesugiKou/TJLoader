@@ -1770,7 +1770,7 @@ const getUrgencyColor = (level: string): string => {
   border: none;
   border-bottom: 1px solid var(--tj-border-subtle);
   background: var(--tj-surface-card, #ffffff);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   text-align: left;
   color: var(--tj-text-primary, #1a1d21);
   cursor: pointer;
@@ -1779,7 +1779,7 @@ const getUrgencyColor = (level: string): string => {
 
 .term-picker-text {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   color: var(--tj-text-primary, #1a1d21);
   white-space: nowrap;
 }
@@ -1795,7 +1795,7 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .term-picker-chevron {
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   flex-shrink: 0;
   color: var(--tj-text-secondary);
 }
@@ -1821,7 +1821,7 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .term-option-check {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   margin-left: 8px;
 }
 
@@ -1832,41 +1832,41 @@ const getUrgencyColor = (level: string): string => {
   --padding-start: 0;
   --inner-padding-end: 0;
   margin-top: 20px;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
 }
 .export-modal .import-course-list ion-label {
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   color: var(--tj-text-primary);
 }
 .export-modal .import-course-list ion-label p {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-muted);
 }
 .export-modal .sync-status {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   margin: 8px 0 4px;
 }
 .export-modal .sync-note {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   margin: 0 0 8px;
 }
 .export-modal .dedicated-toggle-item ion-label {
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   color: var(--tj-text-primary);
 }
 .export-modal .dedicated-toggle-item ion-label p {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-muted);
 }
 
 .term-picker-hint {
   padding: 12px 16px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -1878,7 +1878,7 @@ const getUrgencyColor = (level: string): string => {
   padding: 8px 12px;
   background: var(--tj-danger-soft-bg);
   border-bottom: 1px solid var(--tj-danger-soft-border);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-danger-soft-text);
 }
 
@@ -1889,7 +1889,7 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .inline-error-content ion-icon {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   flex-shrink: 0;
 }
 
@@ -1901,7 +1901,7 @@ const getUrgencyColor = (level: string): string => {
   padding: 10px 14px;
   background: var(--tj-surface-subtle);
   border-bottom: 1px solid var(--tj-border-subtle);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -1924,7 +1924,7 @@ const getUrgencyColor = (level: string): string => {
 
 .week-title {
   font-weight: 700;
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   color: var(--tj-text-primary);
 }
 
@@ -1991,7 +1991,7 @@ const getUrgencyColor = (level: string): string => {
   flex: 1;
   text-align: center;
   padding: 6px 2px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   color: var(--tj-text-secondary);
 }
@@ -2154,7 +2154,7 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .course-title {
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   font-weight: 600;
 }
 
@@ -2163,7 +2163,7 @@ const getUrgencyColor = (level: string): string => {
   align-items: center;
   gap: 8px;
   margin-top: 6px;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   color: var(--tj-text-primary);
 }
 
@@ -2172,7 +2172,7 @@ const getUrgencyColor = (level: string): string => {
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -2194,7 +2194,7 @@ const getUrgencyColor = (level: string): string => {
   border-radius: 999px;
   background: transparent;
   color: var(--ion-text-color);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   cursor: pointer;
 }
 
@@ -2223,20 +2223,20 @@ const getUrgencyColor = (level: string): string => {
 .swipe-hint {
   padding: 4px 0 18px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--ion-color-medium);
 }
 
 .day-divider {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   --background: var(--tj-surface-subtle);
   --color: var(--tj-text-primary);
 }
 
 .empty-day {
   padding: 8px 16px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
 }
 
 /* ================= 考试日程视图 ================= */
@@ -2247,7 +2247,7 @@ const getUrgencyColor = (level: string): string => {
   padding: 10px 16px;
   background: var(--tj-surface-subtle);
   border-bottom: 1px solid var(--tj-border-subtle);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-primary);
 }
 
@@ -2276,7 +2276,7 @@ const getUrgencyColor = (level: string): string => {
   padding-bottom: 10px;
 }
 .exam-list-compact .exam-title {
-  font-size: 15px;
+  font-size: var(--tj-font-body);
 }
 
 .exam-card {
@@ -2314,12 +2314,12 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .exam-title {
-  font-size: 17px;
+  font-size: var(--tj-font-title-lg);
   font-weight: 700;
 }
 
 .countdown-badge {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   padding: 5px 8px;
   border-radius: 6px;
 }
@@ -2333,7 +2333,7 @@ const getUrgencyColor = (level: string): string => {
 
 .detail-cell {
   display: flex;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
 }
 
 .cell-label {
@@ -2349,7 +2349,7 @@ const getUrgencyColor = (level: string): string => {
 
 .seat-val strong {
   color: var(--tj-primary-soft-text);
-  font-size: 15px;
+  font-size: var(--tj-font-body);
 }
 
 /* ================= 弹窗样式 ================= */
@@ -2362,14 +2362,14 @@ const getUrgencyColor = (level: string): string => {
 
 .detail-banner h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   font-weight: 700;
   color: var(--tj-text-primary);
 }
 
 .detail-banner p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -2378,7 +2378,7 @@ const getUrgencyColor = (level: string): string => {
 }
 
 .sync-status {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   font-weight: 600;
   margin: 0 0 6px;
   color: var(--tj-text-primary);
@@ -2389,7 +2389,7 @@ const getUrgencyColor = (level: string): string => {
   overflow-y: auto;
 }
 .sync-note {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   line-height: 1.5;
   color: var(--tj-text-secondary);
   margin: 0 0 12px;
@@ -2472,11 +2472,11 @@ const getUrgencyColor = (level: string): string => {
 .custom-event-card { border-left: 4px dashed #7040a0; }
 .overlay-bar {
   display: flex; align-items: center; gap: 10px;
-  padding: 4px 16px; font-size: 14px;
+  padding: 4px 16px; font-size: var(--tj-font-body-sm);
 }
 .overlay-bar ion-button:first-child { margin-left: auto; }
 .pinned-row { display: flex; align-items: center; gap: 10px; }
 .pinned-main { flex: 1; }
 .pinned-title { font-weight: 600; }
-.pinned-sub { font-size: 13px; color: var(--ion-color-medium); }
+.pinned-sub { font-size: var(--tj-font-note); color: var(--ion-color-medium); }
 </style>

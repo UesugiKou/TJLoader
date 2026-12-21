@@ -95,13 +95,13 @@ const setStatusBarMode = async (isDark: boolean) => {
   padding-bottom: 8px;
 }
 .test-section h4 {
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   font-weight: 600;
   margin-bottom: 8px;
   color: var(--tj-text-primary);
 }
 .test-section p {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   margin-bottom: 8px;
 }

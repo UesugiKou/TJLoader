@@ -556,7 +556,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
   padding: 8px 12px;
   background: var(--tj-danger-soft-bg);
   border-bottom: 1px solid var(--tj-danger-soft-border);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-danger-soft-text);
 }
 
@@ -567,7 +567,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 }
 
 .inline-error-content ion-icon {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   flex-shrink: 0;
 }
 
@@ -623,7 +623,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   opacity: 0.92;
 }
 
@@ -653,7 +653,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 }
 
 .field-label {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   margin-right: 4px;
   flex-shrink: 0;
@@ -662,7 +662,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 .select-field ion-select {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   color: var(--tj-text-primary);
   --padding-start: 2px;
@@ -690,13 +690,13 @@ const handlePullRefresh = async (event: CustomEvent) => {
 
 .filter-category h4 {
   margin: 16px 0 4px;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
 }
 
 .filter-chips-row ion-chip {
   margin: 0;
   height: 28px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
 }
 
 .term-groups-wrapper {
@@ -729,7 +729,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 
 .term-title-row h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
   font-weight: 700;
   color: var(--tj-text-primary);
 }
@@ -739,7 +739,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
   border-radius: 999px;
   background: var(--tj-primary-soft-bg);
   color: var(--tj-primary-soft-text);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -749,7 +749,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-secondary);
 }
 
@@ -805,7 +805,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   font-weight: 600;
   color: var(--tj-text-primary);
 }
@@ -819,7 +819,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 
 .grade-meta {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-secondary);
   line-height: 1.4;
 }
@@ -855,7 +855,7 @@ const handlePullRefresh = async (event: CustomEvent) => {
 }
 
 .point-text {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-secondary);
   margin-top: 2px;
 }

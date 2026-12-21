@@ -203,12 +203,12 @@ onMounted(load);
 }
 .meta-rows p {
   margin: 4px 0;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
 }
 .rich-text {
   padding: 12px 20px 32px;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   line-height: 1.65;
   word-break: break-word;
 }
@@ -226,7 +226,7 @@ onMounted(load);
 }
 .empty-hint {
   padding: 16px 20px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-muted);
 }
 </style>

@@ -254,3 +254,31 @@ ion-segment-button ion-label {
 ion-segment-button.segment-button-checked {
   font-weight: 600;
 }
+
+/* ---------- 全应用文本规范（2026-12-21 统一） ----------
+   标题 17/16 粗体 · 正文 15 · 次正文 14 · 注释 13 次级色 ·
+   说明 12 弱化色 · 徽标 12 半粗 · 按钮 15 半粗。各页套用变量/工具类，
+   不再各写漂移字号。 */
+:root {
+  --tj-font-title-lg: 17px;
+  --tj-font-title: 16px;
+  --tj-font-body: 15px;
+  --tj-font-body-sm: 14px;
+  --tj-font-note: 13px;
+  --tj-font-caption: 12px;
+  --tj-font-badge: 12px;
+  --tj-font-button: 15px;
+}
+.tj-title-lg { font-size: var(--tj-font-title-lg); font-weight: 700; color: var(--tj-text-primary); }
+.tj-title { font-size: var(--tj-font-title); font-weight: 700; color: var(--tj-text-primary); }
+.tj-body { font-size: var(--tj-font-body); color: var(--tj-text-primary); line-height: 1.55; }
+.tj-body-sm { font-size: var(--tj-font-body-sm); color: var(--tj-text-primary); line-height: 1.55; }
+.tj-note { font-size: var(--tj-font-note); color: var(--tj-text-secondary); line-height: 1.6; }
+.tj-caption { font-size: var(--tj-font-caption); color: var(--tj-text-muted); line-height: 1.5; }
+.tj-badge { font-size: var(--tj-font-badge); font-weight: 600; }
+ion-button { font-size: var(--tj-font-button); font-weight: 600; }
+ion-card-title { font-size: var(--tj-font-title); font-weight: 700; }
+ion-card-subtitle { font-size: var(--tj-font-note); }
+ion-list-header ion-label { font-size: var(--tj-font-title); font-weight: 700; }
+ion-item h2, ion-item h3 { font-size: var(--tj-font-body); font-weight: 600; }
+ion-item p { font-size: var(--tj-font-note); color: var(--tj-text-secondary); }

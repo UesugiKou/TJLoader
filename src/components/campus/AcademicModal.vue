@@ -232,12 +232,12 @@ watch(
 
 <style scoped>
 .hint {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
 }
 .error-text {
   color: var(--tj-danger-soft-text, #c0392b);
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
 }
 .state-box {
   display: flex;
@@ -256,7 +256,7 @@ watch(
   color: var(--tj-text-primary);
   border-radius: 999px;
   padding: 6px 14px;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
 }
 .f-chip.active {
   background: var(--ion-color-primary);

@@ -197,7 +197,7 @@ const handleSkipped = () => {
 
 .hero-desc {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1.55;
   color: var(--tj-text-secondary);
 }
@@ -209,7 +209,7 @@ const handleSkipped = () => {
 }
 
 .locked-list ion-item p {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 

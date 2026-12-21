@@ -15,7 +15,7 @@ import {
   countedLabourTotal,
   parseLabourResult,
 } from '../src/services/academic';
-import { SHUTTLE_LINES, nextBus, todayTimes } from '../src/services/shuttle';
+import { SHUTTLE_LINES, nextBus, todayTimes, shuttleMode } from '../src/services/shuttle';
 import { resolveSelectedTermLabel } from '../src/utils/termOptions';
 
 let passed = 0;
@@ -133,6 +133,8 @@ check('教师班车内环标签', line('teacher-siping').directions[0].timeTags?
 check('班车备注无颜色指代', !SHUTTLE_LINES.some((l) => /黑色班次|蓝色|红色/.test(l.note)));
 check('112 安亭返回首班 5:38', line('112').directions[2].schedules[0].times[0] === '5:38');
 check('132 双休学校末班 20:23', line('132').directions[0].schedules[1].times.at(-1) === '20:23');
+check('定班车分组名', line('dingban').group === '定班车');
+check('班车方式分类', shuttleMode(line('dingban')) === '定班车' && shuttleMode(line('teacher-siping')) === '教师班车' && shuttleMode(line('dz1')) === '公交短驳');
 check('大润发黄渡线已删除', !SHUTTLE_LINES.some((l) => l.id === 'rtmart' || l.name.includes('大润发')));
 check('定班车工作日嘉定三班', line('dingban').directions[0].schedules[0].times.join(',') === '6:30,12:15,16:30');
 check('教师班车四平双休嘉定 16:30', line('teacher-siping').directions[0].schedules[1].times.join(',') === '16:30');

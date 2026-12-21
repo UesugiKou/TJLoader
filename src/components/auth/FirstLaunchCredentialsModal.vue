@@ -183,7 +183,7 @@ const handleSkip = async () => {
 
 .welcome-hero p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1.55;
   color: var(--tj-text-secondary);
 }
@@ -195,7 +195,7 @@ const handleSkip = async () => {
 }
 
 .form-list ion-item p {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -209,7 +209,7 @@ const handleSkip = async () => {
   background: var(--tj-danger-soft-bg);
   border: 1px solid var(--tj-danger-soft-border);
   color: var(--tj-danger-soft-text);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
 }
 
 .modal-actions {

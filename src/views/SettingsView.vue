@@ -14,11 +14,12 @@
     <ion-content :fullscreen="true">
       <!-- 用户身份与凭据状态 -->
       <ion-card>
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('account')">
           <ion-card-subtitle>身份认证凭据</ion-card-subtitle>
           <ion-card-title>{{ authStore.isLoggedIn ? (authStore.user?.name || '已登录') : (hasSavedCredentials ? '已保存登录凭证' : '未登录') }}</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('account') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('account')">
           <div v-if="authStore.isLoggedIn">
             <p><strong>学号：</strong>{{ authStore.user?.studentId || savedUsername }}</p>
             <p><strong>院系：</strong>{{ authStore.user?.department || '—' }}</p>
@@ -62,10 +63,11 @@
 
       <!-- 通知与提醒：课前/勿扰与 Canvas 并排；课表页导出弹窗保留快捷入口，同一状态源 -->
       <ion-card>
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('notify')">
           <ion-card-title>通知与提醒</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('notify') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('notify')">
           <ion-item lines="none" class="log-toggle-item">
             <ion-label class="ion-text-wrap">
               课前提醒
@@ -119,10 +121,11 @@
 
       <!-- 同步与数据：日历偏好（与导出弹窗两份同源）+ 数据与缓存 -->
       <ion-card>
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('sync')">
           <ion-card-title>同步与数据</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('sync') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('sync')">
           <ion-item lines="none" class="log-toggle-item">
             <ion-label class="ion-text-wrap">写入专用日历</ion-label>
             <ion-toggle
@@ -187,7 +190,11 @@
 
       <!-- 校园服务入口：选项卡被隐藏时也能从这里打开（教务查询/班车等子页在其下） -->
       <ion-card>
-        <ion-card-content>
+        <ion-card-header class="fold-header" @click="toggleSection('campus')">
+          <ion-card-title>校园服务</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('campus') ? chevronUpOutline : chevronDownOutline"></ion-icon>
+        </ion-card-header>
+        <ion-card-content v-if="expandedSections.has('campus')">
           <ion-item lines="none" button detail @click="router.push('/tabs/services')">
             <ion-label>校园服务</ion-label>
           </ion-item>
@@ -208,10 +215,11 @@
 
 <!-- 外观与自定义：主题三选项 + 底部选项卡开关与排序（设置固定最后） -->
       <ion-card>
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('appearance')">
           <ion-card-title>外观与自定义</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('appearance') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('appearance')">
           <ion-item lines="none" class="log-toggle-item">
             <ion-label>外观</ion-label>
           </ion-item>
@@ -259,10 +267,11 @@
 
       <!-- 运行日志（仅 debug 构建） -->
       <ion-card v-if="isDebugBuild">
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('log')">
           <ion-card-title>统一运行日志</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('log') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('log')">
           <ion-item lines="none" class="log-toggle-item">
             <ion-label>开启日志记录</ion-label>
             <ion-toggle
@@ -292,9 +301,11 @@
 
       <!-- 开源合规与版本信息 -->
       <ion-list :inset="true">
-        <ion-list-header>
+        <ion-list-header class="fold-header" @click="toggleSection('about')">
           <ion-label>开源与版本</ion-label>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('about') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-list-header>
+        <template v-if="expandedSections.has('about')">
         <ion-item>
           <ion-icon :icon="codeSlashOutline" slot="start" color="medium"></ion-icon>
           <ion-label>
@@ -309,15 +320,17 @@
             <p>{{ APP_DISPLAY_VERSION }}</p>
           </ion-label>
         </ion-item>
+        </template>
       </ion-list>
 
       <!-- 应用内更新检查（E 块）：按构建通道查官网清单，不走 GitHub API（仓库私有）。 -->
       <ion-card>
-        <ion-card-header>
+        <ion-card-header class="fold-header" @click="toggleSection('update')">
           <ion-card-subtitle>当前构建：{{ updateChannelLabel }}</ion-card-subtitle>
           <ion-card-title>检查更新</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('update') ? chevronUpOutline : chevronDownOutline"></ion-icon>
         </ion-card-header>
-        <ion-card-content>
+        <ion-card-content v-if="expandedSections.has('update')">
           <ion-segment :value="updateChannelPref" @ionChange="onUpdateChannelChange($event)">
             <ion-segment-button value="stable"><ion-label>稳定版</ion-label></ion-segment-button>
             <ion-segment-button value="preview"><ion-label>Nightly</ion-label></ion-segment-button>
@@ -667,6 +680,14 @@ const onBaoziHintToggle = async (event: CustomEvent) => {
   showSettingsToast(enabled ? '包子曰关注提示已重新开启' : '包子曰关注提示已关闭');
 };
 const showToast = ref(false);
+/** 设置分组折叠：默认全部收起，点击标题展开。 */
+const expandedSections = ref<Set<string>>(new Set());
+function toggleSection(key: string) {
+  const next = new Set(expandedSections.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedSections.value = next;
+}
 const toastMessage = ref('');
 const showSettingsToast = (message: string) => {
   toastMessage.value = message;
@@ -890,14 +911,14 @@ ion-list-header ion-label {
   margin: 0;
 }
 .diag-hint {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   margin-bottom: 8px;
 }
 .diag-text {
   white-space: pre-wrap;
   word-break: break-all;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   line-height: 1.5;
   background: var(--tj-surface-subtle);
   border-radius: 8px;
@@ -920,14 +941,14 @@ ion-list-header ion-label {
 }
 .cache-updated {
   color: var(--tj-text-secondary);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   text-align: right;
 }
 .prefs-backup-text {
   border: 1px solid var(--tj-border, #ddd);
   border-radius: 8px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   margin-bottom: 8px;
 }
 .button-group {
@@ -935,4 +956,7 @@ ion-list-header ion-label {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.fold-header { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fold-chevron { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 20px; color: var(--tj-text-secondary); }
 </style>

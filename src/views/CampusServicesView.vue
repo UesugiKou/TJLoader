@@ -13,18 +13,30 @@
     </ion-header>
 
     <ion-content :fullscreen="true">
-      <!-- 校历卡片置顶 -->
-        <ion-list :inset="true" v-if="calendarItems.length">
-          <ion-item lines="none">
-            <ion-label class="service-label">
-              <h2 class="service-name">校历</h2>
-              <p class="service-desc" v-for="item in calendarItems.slice(0, 3)" :key="item.date + item.label">
-                {{ item.label }} {{ item.date }} · {{ item.daysLeft === 0 ? '今天' : `还有 ${item.daysLeft} 天` }}
-              </p>
-              <p class="service-domain">2026-2027 学年校历，以学校通知为准</p>
-            </ion-label>
-          </ion-item>
-        </ion-list>
+      <!-- 校历卡片置顶：与课表页正在上课/下节课卡片同款 -->
+      <ion-card v-if="calendarItems.length" class="calendar-card">
+        <ion-card-content>
+          <div class="calendar-top">
+            <div class="calendar-main">
+              <div class="calendar-label">
+                <ion-icon :icon="calendarOutline"></ion-icon>
+                <span>校历 · 下一节点</span>
+                <span class="calendar-year">2026-2027 学年</span>
+              </div>
+              <h3 class="calendar-name">{{ calendarItems[0].label }}</h3>
+              <div class="calendar-meta">{{ calendarItems[0].date }}</div>
+            </div>
+            <div class="calendar-countdown">
+              <div class="calendar-countdown-text">{{ calendarItems[0].daysLeft === 0 ? '今天' : `还有 ${calendarItems[0].daysLeft} 天` }}</div>
+              <div class="calendar-countdown-sub">以学校通知为准</div>
+            </div>
+          </div>
+          <div v-for="item in calendarItems.slice(1, 4)" :key="item.date + item.label" class="calendar-row">
+            <span>{{ item.label }}</span>
+            <span class="calendar-row-meta">{{ item.date }} · {{ item.daysLeft === 0 ? '今天' : `还有 ${item.daysLeft} 天` }}</span>
+          </div>
+        </ion-card-content>
+      </ion-card>
 
       <ion-list-header class="fold-header" @click="showInApp = !showInApp">
         <ion-label>应用内功能</ion-label>
@@ -243,6 +255,8 @@ import {
   IonIcon,
   IonNote,
   IonBadge,
+  IonCard,
+  IonCardContent,
   IonToast,
 } from '@ionic/vue';
 import {
@@ -264,6 +278,7 @@ import {
   busOutline,
   chevronDownOutline,
   chevronUpOutline,
+  calendarOutline,
 } from 'ionicons/icons';
 import { NativeService, ImpactStyle } from '@/services/native';
 import { openExternalUrl } from '@/services/externalBrowser';
@@ -461,7 +476,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 <style scoped>
 .fold-header {
   cursor: pointer;
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   font-weight: 700;
   margin-top: 8px;
 }
@@ -473,7 +488,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   margin: 4px 16px 0;
 }
 .section-note {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   flex-shrink: 0;
   margin-right: 16px;
@@ -498,7 +513,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .service-name {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   font-weight: 600;
   line-height: 1.35;
   color: var(--tj-text-primary);
@@ -513,7 +528,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .service-desc {
   margin: 0 0 4px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1.5;
   color: var(--tj-text-secondary);
   white-space: normal;
@@ -521,7 +536,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .service-domain {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   line-height: 1.4;
   color: var(--tj-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -560,7 +575,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .feature-quick-text h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   font-weight: 700;
   line-height: 1.35;
   color: var(--tj-text-primary);
@@ -568,7 +583,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .feature-quick-text p {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1.5;
   color: var(--tj-text-secondary);
 }
@@ -578,7 +593,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .header-count-badge {
   margin-right: 12px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   color: var(--tj-primary-soft-text);
   --background: var(--ion-card-background);
@@ -602,12 +617,12 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 .filter-entry-bar ion-chip {
   margin: 0;
   height: 28px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
 }
 
 .filter-category h4 {
   margin: 16px 0 4px;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
 }
 
 .filter-panel {
@@ -624,7 +639,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 .filter-chips-row ion-chip {
   margin: 0;
   height: 28px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
 }
 
 .catalog-info-bar {
@@ -637,7 +652,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   border-radius: 10px;
   background: var(--tj-surface-subtle);
   border: 1px solid var(--tj-border-subtle);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-secondary);
 }
 
@@ -649,7 +664,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 }
 
 .info-left ion-icon {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   flex-shrink: 0;
 }
 
@@ -674,7 +689,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .group-title {
   font-weight: 700;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
 }
 
 .group-system-badge {
@@ -685,7 +700,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .group-header ion-note {
   color: var(--tj-text-muted);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   flex-shrink: 0;
   margin-left: 8px;
 }
@@ -702,7 +717,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .entry-title {
   text-wrap: balance;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   font-weight: 600;
   line-height: 1.35;
   color: var(--tj-text-primary);
@@ -710,7 +725,7 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 }
 
 .entry-desc {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   white-space: normal;
   line-height: 1.5;
@@ -723,14 +738,14 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   flex-wrap: wrap;
   gap: 6px 8px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   line-height: 1.4;
 }
 
 .meta-host {
   color: var(--tj-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   letter-spacing: 0.01em;
 }
 
@@ -767,14 +782,47 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 
 .empty-state h4 {
   margin: 4px 0;
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   color: var(--ion-text-color);
 }
 
 .empty-state p {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1.55;
   color: var(--tj-text-secondary);
   margin: 0 0 16px;
 }
+
+.calendar-card {
+  margin: 12px 14px 4px;
+  border-radius: 14px;
+  border-left: 4px solid var(--ion-color-primary);
+  box-shadow: var(--tj-shadow-card);
+}
+.calendar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.calendar-main { flex: 1; min-width: 0; }
+.calendar-label {
+  display: flex; align-items: center; gap: 5px;
+  font-size: var(--tj-font-caption); font-weight: 600; color: var(--ion-color-primary);
+}
+.calendar-year { font-weight: 400; color: var(--tj-text-muted); }
+.calendar-name {
+  margin: 4px 0 2px; font-size: var(--tj-font-title-lg); font-weight: 700; color: var(--tj-text-primary);
+}
+.calendar-meta { font-size: var(--tj-font-note); color: var(--tj-text-secondary); }
+.calendar-countdown { text-align: right; flex-shrink: 0; max-width: 38%; }
+.calendar-countdown-text { font-size: var(--tj-font-body); font-weight: 700; color: var(--ion-color-primary); }
+.calendar-countdown-sub { font-size: 11px; color: var(--tj-text-muted); margin-top: 2px; }
+.calendar-row {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-size: var(--tj-font-note); color: var(--tj-text-secondary);
+  padding-top: 8px; margin-top: 8px;
+  border-top: 1px solid var(--tj-border-subtle);
+}
+.calendar-row-meta { color: var(--tj-text-muted); font-size: var(--tj-font-note); }
 </style>

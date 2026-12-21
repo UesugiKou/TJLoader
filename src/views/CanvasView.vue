@@ -462,7 +462,7 @@ async function handlePullRefresh(event: CustomEvent) {
   padding: 8px 12px;
   background: var(--tj-danger-soft-bg);
   border-bottom: 1px solid var(--tj-danger-soft-border);
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-danger-soft-text);
 }
 
@@ -473,7 +473,7 @@ async function handlePullRefresh(event: CustomEvent) {
 }
 
 .inline-error-content ion-icon {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
   flex-shrink: 0;
 }
 
@@ -483,7 +483,7 @@ async function handlePullRefresh(event: CustomEvent) {
 
 .group-title {
   margin: 0 20px 6px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   font-weight: 600;
   color: var(--tj-text-secondary);
 }

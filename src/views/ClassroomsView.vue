@@ -332,7 +332,7 @@ onIonViewWillEnter(async () => {
   // 星期默认今天（周日=7），仍可改选
   const today = new Date().getDay();
   campusStore.setWeekdayFilter(today === 0 ? 7 : today);
-  await campusStore.loadClassrooms(true, week);
+  await campusStore.loadClassrooms(false, week);
 });
 
 const formatWeekdays = (days: number[]): string => {
@@ -361,7 +361,7 @@ const onWeekChange = async (ev: CustomEvent) => {
   const week = v === 'all' ? 'all' : Number(v);
   campusStore.setWeekFilter(week);
   // 服务端按单周查询：切周即按该周重拉（“全部周次”拉当前周）。
-  await campusStore.loadClassrooms(true, week === 'all' ? undefined : week);
+  await campusStore.loadClassrooms(false, week === 'all' ? undefined : week);
 };
 
 const selectWeekday = (day: number | 'all') => {
@@ -400,7 +400,7 @@ const clearSections = () => {
 
 .filter-label {
   flex: 0 0 38px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   white-space: nowrap;
 }
@@ -454,7 +454,7 @@ const clearSections = () => {
   border-radius: 999px;
   background: var(--tj-surface-card);
   color: var(--tj-text-secondary);
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -476,7 +476,7 @@ const clearSections = () => {
 .f-chip-sec {
   padding: 0;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
 }
 
 .week-select {
@@ -485,7 +485,7 @@ const clearSections = () => {
   padding: 0 10px;
   border: 1px solid var(--tj-border-subtle);
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   font-weight: 600;
   color: var(--tj-primary-soft-text);
   --padding-start: 0;
@@ -498,7 +498,7 @@ const clearSections = () => {
   align-items: center;
   gap: 10px;
   padding: 7px 12px;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   white-space: nowrap;
 }
@@ -547,7 +547,7 @@ const clearSections = () => {
   padding: 2px 0 2px 6px;
   border: none;
   background: none;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-primary-soft-text);
   white-space: nowrap;
   cursor: pointer;
@@ -586,7 +586,7 @@ const clearSections = () => {
 }
 
 .room-title {
-  font-size: 16px;
+  font-size: var(--tj-font-title);
   font-weight: 700;
   color: var(--tj-text-primary);
 }
@@ -620,7 +620,7 @@ const clearSections = () => {
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   color: #ffffff;
 }

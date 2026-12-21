@@ -126,7 +126,7 @@ const dayName = (day: number) => {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   font-weight: 600;
   color: var(--ion-color-primary);
 }
@@ -142,13 +142,13 @@ const dayName = (day: number) => {
 
 .next-class-name {
   margin: 4px 0 2px;
-  font-size: 17px;
+  font-size: var(--tj-font-title-lg);
   font-weight: 700;
   color: var(--tj-text-primary);
 }
 
 .next-class-meta {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -158,7 +158,7 @@ const dayName = (day: number) => {
 }
 
 .next-class-sections {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   margin-top: 2px;
 }
@@ -170,7 +170,7 @@ const dayName = (day: number) => {
 }
 
 .countdown-text {
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   overflow-wrap: anywhere;
   font-weight: 700;
   color: var(--ion-color-primary);
@@ -192,11 +192,11 @@ const dayName = (day: number) => {
   justify-content: center;
   gap: 6px;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: var(--tj-font-note);
   color: var(--tj-text-muted);
 }
 
 .next-class-empty ion-icon {
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
 }
 </style>

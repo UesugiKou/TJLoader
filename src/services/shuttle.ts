@@ -292,7 +292,7 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
   {
     id: 'dingban',
     name: '定班车（嘉定—四平路）',
-    group: '四平路校区',
+    group: '定班车',
     note: '免预约，现场排队上车；刷本人一卡通，教职工 2 元、学生 5 元；约 45–75 分钟。标「仅周六」班次只在周六开行（法定假日所在小长假期间不开行）。',
     directions: [
       {
@@ -407,6 +407,14 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     ],
   },
 ];
+
+/** 班车方式分类（筛选：定班车/教师班车/公交短驳）。 */
+export type ShuttleMode = '定班车' | '教师班车' | '公交短驳';
+export function shuttleMode(line: ShuttleLine): ShuttleMode {
+  if (line.id === 'dingban') return '定班车';
+  if (line.group === '教师班车') return '教师班车';
+  return '公交短驳';
+}
 
 export function isWeekendDay(date: Date): boolean {
   const d = date.getDay();

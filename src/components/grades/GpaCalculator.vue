@@ -235,7 +235,7 @@ const deltaClass = computed(() => {
 .course-picker-value {
   white-space: normal;
   overflow-wrap: anywhere;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   padding: 6px 0 8px;
 }
 
@@ -245,18 +245,18 @@ const deltaClass = computed(() => {
 
 .course-picker-chevron {
   color: var(--tj-text-muted);
-  font-size: 18px;
+  font-size: var(--tj-font-title-lg);
 }
 
 .course-option-label h3 {
   white-space: normal;
   overflow-wrap: anywhere;
-  font-size: 15px;
+  font-size: var(--tj-font-body);
   line-height: 1.4;
 }
 
 .course-option-label p {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   margin-top: 2px;
 }
@@ -283,11 +283,11 @@ const deltaClass = computed(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--tj-font-body-sm);
 }
 
 .calc-row.sub {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
 }
 
@@ -300,7 +300,7 @@ const deltaClass = computed(() => {
 }
 
 .calc-hint {
-  font-size: 12px;
+  font-size: var(--tj-font-caption);
   color: var(--tj-text-muted);
   margin: 10px 2px 0;
 }

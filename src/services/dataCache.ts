@@ -53,7 +53,7 @@ export const CACHE_MODULES: CacheModule[] = [
     id: 'classrooms',
     label: '空教室',
     updatedAtKey: 'cached_classrooms_updated_at',
-    keys: ['cached_classrooms', 'cached_classrooms_updated_at'],
+    keys: ['cached_classrooms', 'cached_classrooms_updated_at', 'cached_classrooms_by_week'],
   },
   {
     id: 'election',

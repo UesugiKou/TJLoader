@@ -60,6 +60,6 @@ const text = computed(() => {
 }
 
 .label-icon {
-  font-size: 13px;
+  font-size: var(--tj-font-note);
 }
 </style>
