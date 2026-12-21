@@ -12,6 +12,10 @@ import {
   parseLookSubs,
   parseLookDateTime,
   normalizeCourseName,
+  looseCourseNameKey,
+  codesCompatible,
+  pickCandidateBySubs,
+  matchStoreKey,
   termKey,
   teachersMatch,
   matchLookCourse,
@@ -239,6 +243,48 @@ async function main() {
     codeAmbiguous.lookCourse?.id === '90001' && codeAmbiguous.method === 'name-teacher'
   );
 
+  // ---------- 匹配优化（2026-12-21） ----------
+  check('宽松名键：括号/数字形态折叠',
+    looseCourseNameKey('测试实验（I）') === looseCourseNameKey('测试实验1') &&
+    looseCourseNameKey('测试实验一') === looseCourseNameKey('测试实验1') &&
+    looseCourseNameKey('测试课程·甲') === looseCourseNameKey('测试课程甲'));
+  const looseMatch = matchLookCourse(
+    testCourse({ name: '测试实验1' }),
+    [{ ...lookA, title: '测试实验（I）' }]
+  );
+  check('宽松名第二层唯一匹配', looseMatch.lookCourse?.id === '90001' && looseMatch.method === 'name-loose');
+  const looseAmbiguous = matchLookCourse(
+    testCourse({ name: '测试实验1', teacher: '测试教师丁' }),
+    [
+      { ...lookA, title: '测试实验（I）' },
+      { ...lookB, title: '测试实验一' },
+    ]
+  );
+  check('宽松名多候选不猜并返回候选供选择',
+    looseAmbiguous.lookCourse === null && looseAmbiguous.candidates.length === 2);
+  check('代码前缀相容（教学班=课程+2位）',
+    codesCompatible('10000101', '100001') && !codesCompatible('10000101', '100002') &&
+    !codesCompatible('12345', '1234567'));
+  const prefixCode = matchLookCourse(
+    testCourse({ teacher: '测试教师丁' }),
+    [lookA, lookB],
+    [{ codes: ['100001'], courseIdCandidates: ['90002'], titleCandidates: [] }]
+  );
+  check('代码精确命中优先', prefixCode.lookCourse?.id === '90002');
+  const prefixOnly = matchLookCourse(
+    testCourse({ code: '', newCourseCode: '', classCode: '', newClassCode: '', teachingClassId: '', teacher: '测试教师丁' }),
+    [lookA, lookB],
+    [{ codes: ['10000101'], courseIdCandidates: ['90001'], titleCandidates: [] }]
+  );
+  check('无代码时不误用前缀', prefixOnly.lookCourse === null);
+  check('学期键单年季节映射',
+    termKey('2026秋季') === '2026-2027-1' && termKey('2027年春季') === '2026-2027-2');
+  check('教师职称后缀剥离消歧',
+    matchLookCourse(testCourse({ teacher: '测试教师甲教授' }), [lookA, lookB]).lookCourse?.id === '90001');
+  check('匹配缓存键为哈希不含课程名',
+    !matchStoreKey(testCourse(), '2026-2027-1').includes('测试') &&
+    matchStoreKey(testCourse(), '2026-2027-1') === matchStoreKey(testCourse(), '2026-2027-1'));
+
   // ---------- 单次匹配 ----------
   const occ = courseOccurrence(testCourse(), '2026-09-14', 1);
   check(
@@ -349,6 +395,23 @@ async function main() {
     diag.total === 2 && diag.withStart === 1 && diag.sameDate === 1 &&
       diag.statusCounts === '3:1,6:1' && diag.nearestDiffMin === 0
   );
+
+  // 多候选场次交叉验证
+  check('交叉验证：同日重叠+教室一致唯一胜出',
+    pickCandidateBySubs(testCourse(), occ!, [
+      { course: lookA, subs: [sub({})] },
+      { course: lookB, subs: [sub({ id: '7002', startAt: new Date(2026, 8, 14, 13, 30), endAt: new Date(2026, 8, 14, 15, 5), room: '其他楼 202' })] },
+    ])?.id === '90001');
+  check('交叉验证：并列不猜',
+    pickCandidateBySubs(testCourse(), occ!, [
+      { course: lookA, subs: [sub({})] },
+      { course: lookB, subs: [sub({ id: '7002' })] },
+    ]) === null);
+  check('交叉验证：无同日场次不猜',
+    pickCandidateBySubs(testCourse(), occ!, [
+      { course: lookA, subs: [sub({ startAt: new Date(2026, 8, 21, 8, 0), endAt: null })] },
+      { course: lookB, subs: [] },
+    ]) === null);
 
   // ---------- 状态文案与深链 ----------
   check(
@@ -510,7 +573,16 @@ async function main() {
         scheduleSrc.indexOf('replayOutcome.value = outcome') &&
       !scheduleSrc.includes('replayOutcome.value = await')
   );
+  check(
+    '多候选手动选择 UI 与记住映射接线',
+    scheduleSrc.includes("replayOutcome?.kind === 'choose'") &&
+      scheduleSrc.includes('rememberManualChoice')
+  );
   const lookSrc = readFileSync(resolve('src/services/lookReplay.ts'), 'utf8');
+  check(
+    '匹配持久化与负缓存接线',
+    lookSrc.includes('look_match_v1') && lookSrc.includes('NONE_MATCH_TTL_MS')
+  );
   check(
     'Look token 不落日志（日志只记候选个数）',
     lookSrc.includes('token 候选') &&

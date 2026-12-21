@@ -28,6 +28,7 @@ import { HttpClient, LOGIN_TIMEOUT_MS } from './http';
 import { SessionCookieJar, CasLoginService } from './casLogin';
 import { CookieStorageService } from './cookieStorage';
 import { logger } from './logger';
+import { StorageService } from './storage';
 import { TONGJI_SECTION_TIMES } from '@/utils/calendar';
 import type { Course } from '@/types/campus';
 
@@ -213,7 +214,15 @@ export function splitTeacherNames(raw: unknown): string[] {
       str(raw)
         .split(/[,，、;；/／|]+/)
         // 课表侧教师常带工号括号（如「姓名(17016)」），Look 侧只有姓名，剥掉再比。
-        .map((s) => s.replace(/[（(\[【]\s*\d+\s*[）)\]】]/g, '').replace(/^\d+\s*[-_]/, '').trim())
+        .map((s) =>
+          s
+            .replace(/[（(\[【]\s*\d+\s*[）)\]】]/g, '')
+            .replace(/^\d+\s*[-_]/, '')
+            // 职称后缀与间隔号变体（Look 侧偶带「教授/老师」）
+            .replace(/(副教授|教授|讲师|助教|研究员|老师)$/, '')
+            .replace(/[·・\s]/g, '')
+            .trim()
+        )
         .filter(Boolean)
     ),
   ];
@@ -300,6 +309,14 @@ const SUB_START_FIELDS = [
   'record_start_time',
   'start',
   'begin',
+  'start_timestamp',
+  'begin_timestamp',
+  'schedule_time',
+  'course_time',
+  'lesson_time',
+  'teach_time',
+  '上课时间',
+  '开始时间',
 ];
 const SUB_END_FIELDS = [
   'end_at',
@@ -322,7 +339,7 @@ const SUB_DATE_FIELDS = [
   'date',
   'day',
 ];
-const SUB_ROOM_FIELDS = ['room_name', 'room', 'classroom', 'classroom_name', 'place', 'location'];
+const SUB_ROOM_FIELDS = ['room_name', 'room', 'classroom', 'classroom_name', 'place', 'location', '教室', '地点', '上课地点'];
 
 function firstDate(rec: Record<string, unknown>, fields: string[]): Date | null {
   for (const f of fields) {
@@ -419,7 +436,7 @@ export function parseLookSubs(payload: unknown): LookSub[] {
         id: str(s.id ?? s.sub_id ?? s.subId),
         type: str(s.type ?? s.sub_type),
         title,
-        lecturer: str(s.lecturer_name ?? s.teacher_name ?? s.lecturer ?? s.teacher),
+        lecturer: str(s.lecturer_name ?? s.teacher_name ?? s.lecturer ?? s.teacher ?? s['授课教师'] ?? s['主讲教师']),
         status: Number(s.sub_status ?? s.status ?? NaN),
         startAt: start?.date ?? null,
         endAt: firstDate(s, SUB_END_FIELDS),
@@ -452,11 +469,59 @@ export function normalizeCourseName(name: unknown): string {
     .toLowerCase();
 }
 
+const CN_DIGITS: Record<string, string> = {
+  一: '1', 二: '2', 三: '3', 四: '4', 五: '5',
+  六: '6', 七: '7', 八: '8', 九: '9', 十: '10',
+};
+const ROMAN_SUFFIX: Record<string, string> = {
+  i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6',
+};
+
+/**
+ * 宽松课程名键：去括号内容与标点、中文/罗马数字后缀折阿拉伯数字。
+ * 只用于精确名无候选时的第二层匹配（如课表「实验1」对 Look
+ * 「实验（I）」），仍要求宽松键相等且候选唯一/可消歧，不做子串猜测。
+ */
+export function looseCourseNameKey(name: unknown): string {
+  let v = normalizeCourseName(name)
+    // 括号内是数字/罗马数字时保留内容去括号（实验（I）→实验i），其余括号内容去掉
+    .replace(/\((iv|iii|ii|vi|i|v|\d+|[一二三四五六七八九十])\)/g, '$1')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[·・\-—_/\\,，.。:：;；、'"“”‘’]/g, '');
+  v = v.replace(/[一二三四五六七八九十]/g, (c) => CN_DIGITS[c] ?? c);
+  v = v.replace(/([\u4e00-\u9fff])(iv|iii|ii|vi|i|v)$/, (_m, head, roman) =>
+    `${head}${ROMAN_SUFFIX[roman] ?? roman}`
+  );
+  return v;
+}
+
+/**
+ * 代码相容判定：相等，或一方为另一方前缀且长度差 ≤2
+ * （教学班代码 = 课程代码 + 2 位序号，两侧粒度可能不一致）。
+ * 要求较短一方至少 6 位，避免短代码误撞；调用方仍要求唯一命中。
+ */
+export function codesCompatible(a: string, b: string): boolean {
+  const x = a.trim().toUpperCase();
+  const y = b.trim().toUpperCase();
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.length >= 6 && long.length - short.length <= 2 && long.startsWith(short);
+}
+
 /** 学期归一键：从 "2026-2027-1" / "2026-2027学年第一学期" 等提取学年+学期序。 */
 export function termKey(raw: unknown): string {
   const s = str(raw);
   const years = s.match(/(\d{4})\s*[-—]\s*(\d{4})/);
-  if (!years) return '';
+  if (!years) {
+    // 单年+季节形态（如「2026秋季」「2027年春季」）映射到学年学期
+    const single = s.match(/(\d{4})\s*年?\s*(秋|春|夏)/);
+    if (!single) return '';
+    const y = Number(single[1]);
+    if (single[2] === '秋') return `${y}-${y + 1}-1`;
+    if (single[2] === '春') return `${y - 1}-${y}-2`;
+    return `${y - 1}-${y}-3`;
+  }
   let season = '';
   if (/第一学期|上学期|秋季|秋/.test(s)) season = '1';
   else if (/第二学期|下学期|春季|春/.test(s)) season = '2';
@@ -496,13 +561,22 @@ export function timetableCourseCodes(course: Course): string[] {
     .filter(Boolean);
 }
 
-export type LookMatchMethod = 'code' | 'name-teacher' | 'none';
+export type LookMatchMethod =
+  | 'code'
+  | 'name-teacher'
+  | 'name-loose'
+  | 'cross-check'
+  | 'manual'
+  | 'cached'
+  | 'none';
 
 export interface LookCourseMatch {
   lookCourse: LookCourse | null;
   method: LookMatchMethod;
   /** 同名候选数（降级原因诊断，不含课程名）。 */
   candidateCount: number;
+  /** 消歧后仍剩的候选（多候选时供场次交叉验证/手动选择）。 */
+  candidates: LookCourse[];
 }
 
 /**
@@ -517,31 +591,53 @@ export function matchLookCourse(
 ): LookCourseMatch {
   const codes = new Set(timetableCourseCodes(course));
   if (codes.size > 0 && studyRows.length > 0) {
-    const hitIds = new Set<string>();
-    for (const row of studyRows) {
-      if (!row.codes.some((c) => codes.has(c))) continue;
+    const collectHits = (compatible: boolean): Set<string> => {
+      const hitIds = new Set<string>();
+      for (const row of studyRows) {
+        const hit = compatible
+          ? row.codes.some((c) => [...codes].some((t) => codesCompatible(c, t)))
+          : row.codes.some((c) => codes.has(c));
+        if (!hit) continue;
       for (const id of row.courseIdCandidates) {
         if (lookCourses.some((l) => l.id === id)) hitIds.add(id);
       }
-      if (hitIds.size === 0) {
-        for (const title of row.titleCandidates) {
-          const byTitle = lookCourses.filter(
-            (l) => normalizeCourseName(l.title) === normalizeCourseName(title)
-          );
-          if (byTitle.length === 1) hitIds.add(byTitle[0].id);
+        if (hitIds.size === 0) {
+          for (const title of row.titleCandidates) {
+            const byTitle = lookCourses.filter(
+              (l) => normalizeCourseName(l.title) === normalizeCourseName(title)
+            );
+            if (byTitle.length === 1) hitIds.add(byTitle[0].id);
+          }
         }
       }
-    }
-    if (hitIds.size === 1) {
-      const found = lookCourses.find((l) => l.id === [...hitIds][0]) ?? null;
-      if (found) return { lookCourse: found, method: 'code', candidateCount: 1 };
+      return hitIds;
+    };
+    // 精确代码优先；无命中再试前缀相容（教学班/课程代码粒度差），均要求唯一。
+    for (const compatible of [false, true]) {
+      const hitIds = collectHits(compatible);
+      if (hitIds.size === 1) {
+        const found = lookCourses.find((l) => l.id === [...hitIds][0]) ?? null;
+        if (found) {
+          return { lookCourse: found, method: 'code', candidateCount: 1, candidates: [found] };
+        }
+      }
+      if (hitIds.size > 1) break;
     }
   }
 
   const courseTermKey = termKey(course.term);
+  let loose = false;
   let candidates = lookCourses.filter(
     (l) => normalizeCourseName(l.title) === normalizeCourseName(course.name)
   );
+  if (candidates.length === 0) {
+    // 第二层：宽松名键（括号/标点/数字形态差异），仍走同样的学期/教师消歧。
+    const key = looseCourseNameKey(course.name);
+    if (key) {
+      candidates = lookCourses.filter((l) => looseCourseNameKey(l.title) === key);
+      loose = candidates.length > 0;
+    }
+  }
   const candidateCount = candidates.length;
   if (courseTermKey) {
     const byTerm = candidates.filter((l) => {
@@ -555,14 +651,22 @@ export function matchLookCourse(
   // 教师只用于在多个同名候选间消歧：唯一候选时教师形态对不上
   // （工号括号、代课教师等）不应误杀，否则整门课降级首页。
   if (candidates.length > 1 && courseTeachers.length > 0 && candidates.some((l) => l.teachers.length > 0)) {
-    candidates = candidates.filter(
+    const byTeacher = candidates.filter(
       (l) => l.teachers.length === 0 || teachersMatch(courseTeachers, l.teachers)
     );
+    // 教师全对不上时不自动选，但保留候选供场次交叉验证/手动选择
+    if (byTeacher.length > 0) candidates = byTeacher;
+    else return { lookCourse: null, method: 'none', candidateCount, candidates };
   }
   if (candidates.length === 1) {
-    return { lookCourse: candidates[0], method: 'name-teacher', candidateCount };
+    return {
+      lookCourse: candidates[0],
+      method: loose ? 'name-loose' : 'name-teacher',
+      candidateCount,
+      candidates,
+    };
   }
-  return { lookCourse: null, method: 'none', candidateCount };
+  return { lookCourse: null, method: 'none', candidateCount, candidates };
 }
 
 /** 具体一次上课的日期时间区间（由学期起始周一 + 周次 + 星期 + 节次推算）。 */
@@ -736,6 +840,46 @@ export function matchLookSub(
   return null;
 }
 
+
+/**
+ * 多候选场次交叉验证：逐候选看其场次是否与本次上课同日重叠，
+ * 教室/主讲教师一致加分。唯一最高分且有同日重叠才选，并列不猜。
+ */
+export function pickCandidateBySubs(
+  course: Course,
+  occurrence: { start: Date; end: Date; dateKey: string },
+  candidateSubs: { course: LookCourse; subs: LookSub[] }[]
+): LookCourse | null {
+  const courseTeachers = splitTeacherNames(course.teacher);
+  let best: { course: LookCourse; score: number } | null = null;
+  let tied = false;
+  for (const { course: cand, subs } of candidateSubs) {
+    let score = 0;
+    for (const sub of subs) {
+      if (!sub.startAt || dateKeyOf(sub.startAt) !== occurrence.dateKey) continue;
+      if (sub.dateOnly) {
+        score = Math.max(score, roomsMatch(sub.room, course.location) ? 60 : 30);
+        continue;
+      }
+      const subEnd = sub.endAt ?? new Date(sub.startAt.getTime() + 45 * 60_000);
+      if (sub.startAt <= occurrence.end && subEnd >= occurrence.start) {
+        let v = 100;
+        if (roomsMatch(sub.room, course.location)) v += 20;
+        if (sub.lecturer && teachersMatch(courseTeachers, splitTeacherNames(sub.lecturer))) v += 20;
+        score = Math.max(score, v);
+      }
+    }
+    if (score === 0) continue;
+    if (!best || score > best.score) {
+      best = { course: cand, score };
+      tied = false;
+    } else if (score === best.score && cand.id !== best.course.id) {
+      tied = true;
+    }
+  }
+  return best && !tied && best.score >= 60 ? best.course : null;
+}
+
 /* ================= 纯逻辑：状态文案与深链 ================= */
 
 export interface LookSubAction {
@@ -798,6 +942,12 @@ export type LookReplayOutcome =
       method: LookMatchMethod;
     }
   | { kind: 'course-page'; lookCourseId: string; url: string; method: LookMatchMethod }
+  | {
+      kind: 'choose';
+      url: string;
+      reason: string;
+      candidates: { id: string; title: string; teachers: string[]; termName: string }[];
+    }
   | { kind: 'home'; url: string; reason: string };
 
 /**
@@ -825,6 +975,59 @@ export class ReplayRequestGate {
   }
 }
 
+
+/* ================= 匹配结果持久化（跨重启） ================= */
+
+const MATCH_STORE_KEY = 'look_match_v1';
+const AUTO_MATCH_TTL_MS = 30 * 24 * 60 * 60_000;
+const NONE_MATCH_TTL_MS = 3 * 24 * 60 * 60_000;
+
+interface PersistedMatch {
+  lookCourseId?: string;
+  manual?: boolean;
+  none?: boolean;
+  savedAt: number;
+}
+
+/** 缓存键只存哈希，课程名/教师不落持久化存储。 */
+export function matchStoreKey(course: Course, termLabel?: string): string {
+  const raw = `${course.term ?? termLabel ?? ''}|${timetableCourseCodes(course).join(',')}|${normalizeCourseName(course.name)}|${course.teacher}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < raw.length; i++) {
+    h1 = Math.imul(h1 ^ raw.charCodeAt(i), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 + raw.charCodeAt(i), 31) >>> 0;
+  }
+  return `${h1.toString(36)}-${h2.toString(36)}`;
+}
+
+async function loadPersistedMatches(): Promise<Record<string, PersistedMatch>> {
+  try {
+    const v = await StorageService.get<Record<string, PersistedMatch>>(MATCH_STORE_KEY);
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+async function savePersistedMatch(key: string, entry: PersistedMatch): Promise<void> {
+  try {
+    const all = await loadPersistedMatches();
+    all[key] = entry;
+    // 防无限增长：只保留最近 200 条
+    const keys = Object.keys(all);
+    if (keys.length > 200) {
+      keys
+        .sort((a, b) => (all[a].savedAt ?? 0) - (all[b].savedAt ?? 0))
+        .slice(0, keys.length - 200)
+        .forEach((k) => delete all[k]);
+    }
+    await StorageService.set(MATCH_STORE_KEY, all);
+  } catch {
+    /* 持久化失败不影响本次匹配 */
+  }
+}
+
 const SUB_CACHE_TTL_MS = 5 * 60_000;
 const COURSE_CACHE_TTL_MS = 30 * 60_000;
 
@@ -844,11 +1047,15 @@ export class LookReplayService {
   private static subCache = new Map<string, { fetchedAt: number; subs: LookSub[] }>();
   private static matchCache = new Map<string, LookCourseMatch>();
 
-  /** 课表刷新后失效映射与课程缓存（会话 token 保留）。 */
+  /** 课表刷新后失效映射与课程缓存（会话 token 与手动选择保留）。 */
   static invalidateCaches(): void {
     this.coursesCache = null;
     this.subCache.clear();
     this.matchCache.clear();
+    void loadPersistedMatches().then(async (all) => {
+      const kept = Object.fromEntries(Object.entries(all).filter(([, v]) => v.manual));
+      await StorageService.set(MATCH_STORE_KEY, kept).catch(() => undefined);
+    });
   }
 
   /** 登出/清凭证时清掉内存会话。 */
@@ -858,7 +1065,10 @@ export class LookReplayService {
     this.account = '';
     this.sessionReady = false;
     this.workingVariant.clear();
-    this.invalidateCaches();
+    this.coursesCache = null;
+    this.subCache.clear();
+    this.matchCache.clear();
+    void StorageService.remove(MATCH_STORE_KEY).catch(() => undefined);
   }
 
   private static async seedJarFromStoredSessions(): Promise<SessionCookieJar> {
@@ -1116,6 +1326,20 @@ export class LookReplayService {
    * 课程详情回放主入口：映射课程 → 拉单次列表 → 按具体上课时间匹配。
    * 任一环节不确定都降级（课程页 / Look 首页），不猜测深链。
    */
+  /** 手动选择候选后记住映射（跨重启，下次直接用）。 */
+  static async rememberManualChoice(
+    course: Course,
+    termLabel: string | undefined,
+    lookCourseId: string
+  ): Promise<void> {
+    await savePersistedMatch(matchStoreKey(course, termLabel), {
+      lookCourseId,
+      manual: true,
+      savedAt: Date.now(),
+    });
+    this.matchCache.clear();
+  }
+
   static async getReplayForCourse(
     course: Course,
     options: {
@@ -1124,39 +1348,119 @@ export class LookReplayService {
       accountHint?: string;
       /** 课表课程 term 为空时的学期兜底（store 选中学期）。 */
       termLabel?: string;
+      /** 强制重新匹配（跳过持久化缓存，用户点「重新匹配」时）。 */
+      forceRematch?: boolean;
     }
   ): Promise<LookReplayOutcome> {
-    const { courses, study, termName } = await this.fetchLookCourses();
+    const occurrence = courseOccurrence(course, options.termStartDate, options.week);
+    const storeKey = matchStoreKey(course, options.termLabel);
+
+    // 持久化命中：手动选择永久、自动匹配 30 天、无回放负缓存 3 天。
+    // 命中正缓存时不拉课程列表，直接定位单次；单次拉取失败再走全量匹配。
+    if (!options.forceRematch) {
+      const persisted = (await loadPersistedMatches())[storeKey];
+      if (persisted?.none && Date.now() - persisted.savedAt < NONE_MATCH_TTL_MS) {
+        return {
+          kind: 'home',
+          url: buildLookHomeUrl(),
+          reason: '未在 Look 中匹配到这门课程（近期已确认），可打开 Look 首页或重新匹配。',
+        };
+      }
+      const ttl = persisted?.manual ? Infinity : AUTO_MATCH_TTL_MS;
+      if (persisted?.lookCourseId && Date.now() - persisted.savedAt < ttl) {
+        try {
+          return await this.outcomeForLookCourse(
+            course,
+            persisted.lookCourseId,
+            persisted.manual ? 'manual' : 'cached',
+            occurrence,
+            options
+          );
+        } catch {
+          logger.info('[Look] 持久化映射定位失败，回落全量匹配');
+        }
+      }
+    }
+
+    const { courses, study } = await this.fetchLookCourses();
     const effectiveCourse: Course = course.term
       ? course
       : { ...course, term: options.termLabel };
-    const cacheKey = `${termName}|${effectiveCourse.term ?? ''}|${timetableCourseCodes(course).join(',')}|${normalizeCourseName(course.name)}|${course.teacher}`;
-    let match = this.matchCache.get(cacheKey);
+    const cacheKey = storeKey;
+    let match = options.forceRematch ? undefined : this.matchCache.get(cacheKey);
     if (!match) {
       match = matchLookCourse(effectiveCourse, courses, study);
-      // 未匹配结果不缓存：课程列表/会话状态变化后下次打开应重试，
-      // 避免一次失败在整个会话内一直降级首页。
       if (match.lookCourse) this.matchCache.set(cacheKey, match);
       logger.info(
-        `[Look] 课程匹配 method=${match.method} 同名候选=${match.candidateCount} Look课程总数=${courses.length}`
+        `[Look] 课程匹配 method=${match.method} 同名候选=${match.candidateCount} ` +
+          `消歧后=${match.candidates.length} Look课程总数=${courses.length}`
       );
     }
+
+    // 多候选：先用场次（同日时间/教室/主讲）交叉验证，唯一胜出才自动选。
+    if (!match.lookCourse && match.candidates.length >= 2 && match.candidates.length <= 4 && occurrence) {
+      try {
+        const candidateSubs = await Promise.all(
+          match.candidates.map(async (cand) => ({
+            course: cand,
+            subs: await this.fetchSubs(cand.id, options.accountHint),
+          }))
+        );
+        const picked = pickCandidateBySubs(course, occurrence, candidateSubs);
+        if (picked) {
+          logger.info('[Look] 多候选场次交叉验证唯一胜出');
+          match = {
+            lookCourse: picked,
+            method: 'cross-check',
+            candidateCount: match.candidateCount,
+            candidates: match.candidates,
+          };
+          this.matchCache.set(cacheKey, match);
+        }
+      } catch {
+        logger.info('[Look] 场次交叉验证失败，转手动选择');
+      }
+    }
+
     if (!match.lookCourse) {
+      if (match.candidates.length >= 2 && match.candidates.length <= 6) {
+        return {
+          kind: 'choose',
+          url: buildLookHomeUrl(),
+          reason: 'Look 中有多个同名课程，请选择一次，之后会记住。',
+          candidates: match.candidates.map((c) => ({
+            id: c.id,
+            title: c.title,
+            teachers: c.teachers,
+            termName: c.termName,
+          })),
+        };
+      }
+      await savePersistedMatch(storeKey, { none: true, savedAt: Date.now() });
       return {
         kind: 'home',
         url: buildLookHomeUrl(),
-        reason:
-          match.candidateCount > 1
-            ? 'Look 中有多个同名课程，无法唯一匹配，已打开 Look 首页。'
-            : '未在 Look 中匹配到这门课程，已打开 Look 首页。',
+        reason: '未在 Look 中匹配到这门课程，已打开 Look 首页。',
       };
     }
-    const lookCourseId = match.lookCourse.id;
-    const occurrence = courseOccurrence(course, options.termStartDate, options.week);
+
+    await savePersistedMatch(storeKey, {
+      lookCourseId: match.lookCourse.id,
+      savedAt: Date.now(),
+    });
+    return this.outcomeForLookCourse(course, match.lookCourse.id, match.method, occurrence, options);
+  }
+
+  /** 已知 Look 课程 id 时定位单次并组装结果。 */
+  private static async outcomeForLookCourse(
+    course: Course,
+    lookCourseId: string,
+    method: LookMatchMethod,
+    occurrence: ReturnType<typeof courseOccurrence>,
+    options: { termStartDate: string; week: number; accountHint?: string }
+  ): Promise<LookReplayOutcome> {
     if (occurrence) {
       const subs = await this.fetchSubs(lookCourseId, options.accountHint);
-      // 目标周次无单次（如浏览未来周、该次尚未生成）时，回退到最近的
-      // 已上周次定位回放；目标周次有单次（含无回放状态）时不回退。
       const fallbackWeeks = [...new Set(course.weeks)]
         .filter((w) => w < options.week)
         .sort((a, b) => b - a);
@@ -1188,7 +1492,7 @@ export class LookReplayService {
           action: lookSubAction(sub.status),
           url: buildLookSubUrl(lookCourseId, sub),
           courseUrl: buildLookCourseUrl(lookCourseId),
-          method: match.method,
+          method,
         };
       }
     }
@@ -1196,9 +1500,10 @@ export class LookReplayService {
       kind: 'course-page',
       lookCourseId,
       url: buildLookCourseUrl(lookCourseId),
-      method: match.method,
+      method,
     };
   }
+
 }
 
 function safeJsonParse(text: string): unknown {

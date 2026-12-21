@@ -603,10 +603,32 @@
                     打开 Look 课程页
                   </ion-button>
                 </template>
+                <template v-else-if="replayOutcome?.kind === 'choose'">
+                  <h3>{{ replayOutcome.reason }}</h3>
+                  <ion-button
+                    v-for="cand in replayOutcome.candidates"
+                    :key="cand.id"
+                    expand="block"
+                    fill="outline"
+                    @click="chooseReplayCandidate(cand.id)"
+                  >
+                    {{ cand.title }}<span v-if="cand.teachers.length"> · {{ cand.teachers.join('、') }}</span><span v-if="cand.termName"> · {{ cand.termName }}</span>
+                  </ion-button>
+                  <ion-button expand="block" fill="clear" @click="openReplayOutcome">
+                    打开 Look 首页
+                  </ion-button>
+                </template>
                 <template v-else-if="replayOutcome?.kind === 'home'">
                   <h3>{{ replayOutcome.reason }}</h3>
                   <ion-button expand="block" fill="outline" @click="openReplayOutcome">
                     打开 Look 首页
+                  </ion-button>
+                  <ion-button
+                    expand="block"
+                    fill="clear"
+                    @click="selectedCourse && loadReplay(selectedCourse, true)"
+                  >
+                    重新匹配
                   </ion-button>
                 </template>
                 <p>外部浏览器打开，可能需要重新登录。</p>
@@ -1452,7 +1474,7 @@ const chooseReplayWeek = (course: Course): number => {
 
 const replayGate = new ReplayRequestGate();
 
-const loadReplay = async (course: Course | null) => {
+const loadReplay = async (course: Course | null, forceRematch = false) => {
   if (!course) return;
   // 每门课独立发令牌：快速切换时旧课程迟到结果不得覆盖新课程
   const token = replayGate.begin(course.id);
@@ -1465,6 +1487,7 @@ const loadReplay = async (course: Course | null) => {
       week: chooseReplayWeek(course),
       accountHint: authStore.user?.studentId || authStore.savedUsername,
       termLabel: scheduleStore.selectedTerm,
+      forceRematch,
     });
     if (!replayGate.isCurrent(token, course.id)) return;
     if (selectedCourse.value?.id !== course.id) return;
@@ -1479,6 +1502,13 @@ const loadReplay = async (course: Course | null) => {
         ? err.message
         : '无法连接 Look，请确认已登录后重试。';
   }
+};
+
+const chooseReplayCandidate = async (lookCourseId: string) => {
+  const course = selectedCourse.value;
+  if (!course) return;
+  await LookReplayService.rememberManualChoice(course, scheduleStore.selectedTerm, lookCourseId);
+  await loadReplay(course);
 };
 
 const openReplayOutcome = async () => {
