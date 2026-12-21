@@ -157,7 +157,7 @@ const lockedFeatures = [
 const checkFirstLaunchPrompt = async () => {
   await authStore.init();
   if (authStore.canEnterFullTabs) {
-    router.replace('/tabs/schedule');
+    router.replace('/') // 入口由路由守卫落到排序后第一个可见选项卡;
     return;
   }
   if (authStore.shouldShowFirstLaunchPrompt) {
@@ -179,7 +179,7 @@ const goToCatalog = async () => {
 };
 
 const handleCredentialsSaved = () => {
-  router.replace('/tabs/schedule');
+  router.replace('/') // 入口由路由守卫落到排序后第一个可见选项卡;
 };
 
 const handleSkipped = () => {

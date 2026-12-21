@@ -845,11 +845,11 @@ async function testFeatures() {
     campusSyncSrc.includes('explicitHistorical') &&
     campusSyncSrc.includes('if (!explicitHistorical)'));
   const tabsPageSrc = readFileSync(resolve(process.cwd(), 'src/views/TabsPage.vue'), 'utf-8');
-  check('接线：底部托盘课表/成绩/空教室(中间)/校园服务/设置，服务目录已合并',
-    tabsPageSrc.indexOf('tab="schedule"') < tabsPageSrc.indexOf('tab="grades"') &&
-    tabsPageSrc.indexOf('tab="grades"') < tabsPageSrc.indexOf('classrooms-tab-btn') &&
-    tabsPageSrc.indexOf('classrooms-tab-btn') < tabsPageSrc.indexOf('tab="services"') &&
-    tabsPageSrc.indexOf('tab="services"') < tabsPageSrc.indexOf('tab="settings"') &&
+  check('接线：底部托盘按开关与排序渲染、设置固定最后，服务目录已合并',
+    tabsPageSrc.includes('v-for="tab in visibleTabs"') &&
+    tabsPageSrc.includes('orderedTabs(tabOrder.value).filter') &&
+    tabsPageSrc.indexOf('visibleTabs') < tabsPageSrc.indexOf('tab="settings"') &&
+    tabsPageSrc.includes('classrooms-tab-btn') &&
     !tabsPageSrc.includes('tab="catalog"'));
   const campusServicesSrc = readFileSync(resolve(process.cwd(), 'src/views/CampusServicesView.vue'), 'utf-8');
   check('接线：服务目录分类筛选为页面内展开平铺多选，无全屏弹层与横向滚动 chips 行',

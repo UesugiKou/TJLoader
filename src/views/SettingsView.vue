@@ -78,19 +78,39 @@
         </ion-card-content>
       </ion-card>
 
-<!-- 自定义：底部选项卡开关（设置常驻） -->
+<!-- 自定义：底部选项卡开关与排序（设置固定最后） -->
       <ion-card>
         <ion-card-header>
           <ion-card-title>自定义</ion-card-title>
         </ion-card-header>
         <ion-card-content>
           <ion-item
-            v-for="tab in TOGGLEABLE_TABS"
+            v-for="(tab, index) in orderedTabList"
             :key="tab.id"
             lines="none"
             class="log-toggle-item"
           >
             <ion-label>{{ tab.label }}</ion-label>
+            <ion-button
+              slot="end"
+              fill="clear"
+              size="small"
+              :disabled="index === 0"
+              :aria-label="`${tab.label}上移`"
+              @click="onTabMove(tab.id, -1)"
+            >
+              <ion-icon slot="icon-only" :icon="chevronUpOutline"></ion-icon>
+            </ion-button>
+            <ion-button
+              slot="end"
+              fill="clear"
+              size="small"
+              :disabled="index === orderedTabList.length - 1"
+              :aria-label="`${tab.label}下移`"
+              @click="onTabMove(tab.id, 1)"
+            >
+              <ion-icon slot="icon-only" :icon="chevronDownOutline"></ion-icon>
+            </ion-button>
             <ion-toggle
               slot="end"
               :checked="tabVisibility[tab.id]"
@@ -266,6 +286,8 @@ import {
   arrowBackOutline,
   refreshOutline,
   downloadOutline,
+  chevronUpOutline,
+  chevronDownOutline,
 } from 'ionicons/icons';
 import { useAuthStore } from '@/stores/auth';
 import { CredentialsService } from '@/services/credentials';
@@ -274,10 +296,12 @@ import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
 import { UpdateCheckService, type UpdateCheckResult } from '@/services/updateCheck';
 import { CanvasService } from '@/services/canvas';
 import {
-  TOGGLEABLE_TABS,
   tabVisibilityState as tabVisibility,
+  tabOrderState as tabOrder,
   loadTabVisibility,
+  orderedTabs,
   setTabVisible,
+  moveTab,
   type ToggleableTabId,
 } from '@/services/tabVisibility';
 import { openExternalUrl } from '@/services/externalBrowser';
@@ -411,10 +435,14 @@ const onCanvasReminderToggle = async (event: CustomEvent) => {
   }
 };
 
-// 底部选项卡开关：即时生效并持久化，重启保持；设置常驻不可关。
+// 底部选项卡开关与排序：即时生效并持久化，重启保持；设置固定最后。
+const orderedTabList = computed(() => orderedTabs(tabOrder.value));
 const onTabVisibilityToggle = async (id: ToggleableTabId, event: CustomEvent) => {
   const visible = Boolean((event.detail as { checked?: boolean }).checked);
   await setTabVisible(id, visible);
+};
+const onTabMove = async (id: ToggleableTabId, direction: -1 | 1) => {
+  await moveTab(id, direction);
 };
 
 onMounted(async () => {
@@ -450,7 +478,7 @@ const handleSaveLogin = async () => {
   showLoginModal.value = false;
 
   if (isGuestRoute.value) {
-    router.replace('/tabs/schedule');
+    router.replace('/') // 入口由路由守卫落到排序后第一个可见选项卡;
   }
 };
 

@@ -1,6 +1,6 @@
 /**
- * 底部选项卡自定义开关验证（2026-12-21）。
- * 纯逻辑离线测试：开关归一化/持久化形态/回退路由 + 接线检查。
+ * 底部选项卡自定义开关与排序验证（2026-12-21）。
+ * 纯逻辑离线测试：开关/顺序归一化、旧数据兼容、回退路由 + 接线检查。
  * 用法：npm run test:tabs
  */
 import {
@@ -8,6 +8,10 @@ import {
   SETTINGS_TAB_PATH,
   defaultTabVisibility,
   normalizeTabVisibility,
+  defaultTabOrder,
+  normalizeTabOrder,
+  orderedTabs,
+  moveTabInOrder,
   isTabVisible,
   firstVisibleTabPath,
   resolveTabFallback,
@@ -41,6 +45,57 @@ check('显式 false 才隐藏', partial.canvas === false && isTabVisible(partial
 check('非布尔值不隐藏', partial.grades === true);
 check('未知键忽略', !('unknown' in partial));
 check('未记录项保持开启', partial.schedule && partial.classrooms && partial.services);
+
+/* ---------- 排序 ---------- */
+check('默认顺序', defaultTabOrder().join(',') === 'schedule,grades,canvas,classrooms,services');
+check('旧数据无顺序按默认', normalizeTabOrder({ canvas: false }).join(',') === defaultTabOrder().join(','));
+check('无持久化顺序按默认', normalizeTabOrder(null).join(',') === defaultTabOrder().join(','));
+check(
+  '新格式顺序归一化',
+  normalizeTabOrder({ visibility: {}, order: ['canvas', 'schedule'] }).join(',') ===
+    'canvas,schedule,grades,classrooms,services'
+);
+check(
+  '顺序去重与非法项剔除',
+  normalizeTabOrder(['grades', 'grades', 'settings', 42, 'canvas']).join(',') ===
+    'grades,canvas,schedule,classrooms,services'
+);
+check(
+  'orderedTabs 按序',
+  orderedTabs(['services', 'canvas', 'schedule', 'grades', 'classrooms'])
+    .map((t) => t.id).join(',') === 'services,canvas,schedule,grades,classrooms'
+);
+check(
+  '上移一位',
+  moveTabInOrder(defaultTabOrder(), 'canvas', -1).join(',') ===
+    'schedule,canvas,grades,classrooms,services'
+);
+check(
+  '下移一位',
+  moveTabInOrder(defaultTabOrder(), 'schedule', 1).join(',') ===
+    'grades,schedule,canvas,classrooms,services'
+);
+check('首项上移不动', moveTabInOrder(defaultTabOrder(), 'schedule', -1).join(',') === defaultTabOrder().join(','));
+check('末项下移不动', moveTabInOrder(defaultTabOrder(), 'services', 1).join(',') === defaultTabOrder().join(','));
+check(
+  '新格式开关归一化',
+  normalizeTabVisibility({ visibility: { grades: false }, order: ['grades'] }).grades === false
+);
+check(
+  '排序后第一个可见项',
+  firstVisibleTabPath(defaults, ['canvas', 'schedule', 'grades', 'classrooms', 'services']) ===
+    '/tabs/canvas'
+);
+check(
+  '排序后首项隐藏落到次项',
+  firstVisibleTabPath({ ...defaults, canvas: false }, ['canvas', 'services', 'schedule', 'grades', 'classrooms']) ===
+    '/tabs/services'
+);
+check(
+  '回退按排序',
+  resolveTabFallback('/tabs/schedule', { ...defaults, schedule: false }, ['schedule', 'canvas', 'grades', 'classrooms', 'services']) ===
+    '/tabs/canvas'
+);
 
 /* ---------- 第一个可见项 ---------- */
 check('全部开启落到课表', firstVisibleTabPath(defaults) === '/tabs/schedule');
@@ -88,22 +143,27 @@ check('旧 catalog 路径不干预（由重定向处理）', resolveTabFallback(
 /* ---------- 接线 ---------- */
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8');
 const tabsPage = read('src/views/TabsPage.vue');
-for (const id of ['schedule', 'grades', 'canvas', 'classrooms', 'services']) {
-  check(`TabsPage 按开关渲染 ${id}`, tabsPage.includes(`v-if="tabVisibility.${id}"`));
-}
-check('TabsPage 设置按钮无开关', !/v-if="tabVisibility[^"]*" tab="settings"/.test(tabsPage));
+check('TabsPage 按序渲染可见项', tabsPage.includes('v-for="tab in visibleTabs"'));
+check(
+  'TabsPage 可见项过滤隐藏项',
+  tabsPage.includes('orderedTabs(tabOrder.value).filter') &&
+    tabsPage.includes('isTabVisible(tabVisibility.value, tab.id)')
+);
+check('TabsPage 设置固定最后无开关', tabsPage.indexOf('tab="settings"') > tabsPage.indexOf('visibleTabs'));
 check('TabsPage 当前项被关自动切换', tabsPage.includes('resolveTabFallback(route.path'));
 check(
   '隐藏 Canvas 不停后台同步',
-  tabsPage.includes('maybeCanvasAutoSync') && !tabsPage.includes('tabVisibility.canvas &&')
+  tabsPage.includes('maybeCanvasAutoSync') && !tabsPage.includes('isTabVisible(tabVisibility.value, \'canvas\') &&')
 );
 const settings = read('src/views/SettingsView.vue');
 check('设置页有自定义区', settings.includes('>自定义</ion-card-title>'));
-check('设置页逐项开关', settings.includes('v-for="tab in TOGGLEABLE_TABS"'));
+check('设置页按序逐项开关', settings.includes('v-for="(tab, index) in orderedTabList"'));
+check('设置页上移下移', settings.includes("onTabMove(tab.id, -1)") && settings.includes("onTabMove(tab.id, 1)"));
+check('设置页排序持久化', settings.includes('moveTab(id, direction)'));
 check('设置页开关持久化', settings.includes('setTabVisible(id, visible)'));
 const router = read('src/router/index.ts');
 check('路由守卫回退隐藏项', router.includes('resolveTabFallback(to.path'));
-check('入口落到第一个可见项', router.includes('firstVisibleTabPath(tabVisibility)'));
+check('入口按排序落到第一个可见项', router.includes('firstVisibleTabPath(tabVisibility, tabOrderState.value)'));
 const auth = read('src/stores/auth.ts');
 check('退出登录保留选项卡偏好', auth.includes('TAB_VISIBILITY_KEY'));
 

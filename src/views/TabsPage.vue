@@ -2,33 +2,29 @@
   <ion-page>
     <ion-tabs>
       <ion-router-outlet></ion-router-outlet>
-      <!-- 底部托盘：课表 / 成绩 / Canvas / 教室使用情况（弹窗） / 校园服务（服务目录已合并） / 设置 -->
+      <!-- 底部托盘：按设置「自定义」的开关与排序渲染（隐藏项不占位），设置固定最后 -->
       <ion-tab-bar slot="bottom">
-        <ion-tab-button v-if="tabVisibility.schedule" tab="schedule" href="/tabs/schedule" @click="handleTabClick">
-          <ion-icon :icon="calendarOutline" />
-          <ion-label>课表</ion-label>
-        </ion-tab-button>
-
-        <ion-tab-button v-if="tabVisibility.grades" tab="grades" href="/tabs/grades" @click="handleTabClick">
-          <ion-icon :icon="statsChartOutline" />
-          <ion-label>成绩</ion-label>
-        </ion-tab-button>
-
-        <ion-tab-button v-if="tabVisibility.canvas" tab="canvas" href="/tabs/canvas" @click="handleTabClick">
-          <ion-icon :icon="clipboardOutline" />
-          <ion-label>Canvas</ion-label>
-        </ion-tab-button>
-
-        <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
-        <button v-if="tabVisibility.classrooms" type="button" class="classrooms-tab-btn" @click="openClassrooms">
-          <ion-icon :icon="schoolOutline" />
-          <ion-label>空教室</ion-label>
-        </button>
-
-        <ion-tab-button v-if="tabVisibility.services" tab="services" href="/tabs/services" @click="handleTabClick">
-          <ion-icon :icon="gridOutline" />
-          <ion-label>校园服务</ion-label>
-        </ion-tab-button>
+        <template v-for="tab in visibleTabs" :key="tab.id">
+          <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
+          <button
+            v-if="tab.id === 'classrooms'"
+            type="button"
+            class="classrooms-tab-btn"
+            @click="openClassrooms"
+          >
+            <ion-icon :icon="tabIcons[tab.id]" />
+            <ion-label>{{ tab.label }}</ion-label>
+          </button>
+          <ion-tab-button
+            v-else
+            :tab="tab.id"
+            :href="tab.path ?? undefined"
+            @click="handleTabClick"
+          >
+            <ion-icon :icon="tabIcons[tab.id]" />
+            <ion-label>{{ tab.label }}</ion-label>
+          </ion-tab-button>
+        </template>
 
         <ion-tab-button tab="settings" href="/tabs/settings" @click="handleTabClick">
           <ion-icon :icon="settingsOutline" />
@@ -54,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { App } from '@capacitor/app';
 import {
@@ -94,8 +90,12 @@ import {
 import { logger } from '@/services/logger';
 import {
   tabVisibilityState as tabVisibility,
+  tabOrderState as tabOrder,
   loadTabVisibility,
+  orderedTabs,
+  isTabVisible,
   resolveTabFallback,
+  type ToggleableTabId,
 } from '@/services/tabVisibility';
 
 const authStore = useAuthStore();
@@ -105,8 +105,18 @@ const router = useRouter();
 // 底部选项卡自定义开关：恢复持久化显隐；当前所在选项卡被关掉时
 // 自动切到仍可见的第一个（全部关掉则去设置，设置常驻）。
 void loadTabVisibility();
+const tabIcons: Record<ToggleableTabId, string> = {
+  schedule: calendarOutline,
+  grades: statsChartOutline,
+  canvas: clipboardOutline,
+  classrooms: schoolOutline,
+  services: gridOutline,
+};
+const visibleTabs = computed(() =>
+  orderedTabs(tabOrder.value).filter((tab) => isTabVisible(tabVisibility.value, tab.id)),
+);
 watch(tabVisibility, (visibility) => {
-  const fallback = resolveTabFallback(route.path, visibility);
+  const fallback = resolveTabFallback(route.path, visibility, tabOrder.value);
   if (fallback) void router.replace(fallback);
 });
 const showSyncToast = ref(false);

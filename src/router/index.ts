@@ -4,6 +4,7 @@ import TabsPage from '@/views/TabsPage.vue';
 import { useAuthStore } from '@/stores/auth';
 import {
   loadTabVisibility,
+  tabOrderState,
   firstVisibleTabPath,
   resolveTabFallback,
 } from '@/services/tabVisibility';
@@ -96,7 +97,7 @@ router.beforeEach(async (to) => {
   const tabVisibility = await loadTabVisibility();
 
   if (to.path === '/') {
-    return authStore.canEnterFullTabs ? firstVisibleTabPath(tabVisibility) : '/guest';
+    return authStore.canEnterFullTabs ? firstVisibleTabPath(tabVisibility, tabOrderState.value) : '/guest';
   }
 
   if (to.path.startsWith('/tabs') && !authStore.canEnterFullTabs) {
@@ -104,10 +105,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.path === '/guest' && authStore.canEnterFullTabs) {
-    return firstVisibleTabPath(tabVisibility);
+    return firstVisibleTabPath(tabVisibility, tabOrderState.value);
   }
 
-  const tabFallback = resolveTabFallback(to.path, tabVisibility);
+  const tabFallback = resolveTabFallback(to.path, tabVisibility, tabOrderState.value);
   if (tabFallback) {
     return tabFallback;
   }
