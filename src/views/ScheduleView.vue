@@ -43,17 +43,25 @@
         </ion-segment>
       </ion-toolbar>
 
-      <!-- 学期切换栏（支持历史学期）：按钮 + 底部弹层，标签完整显示不截断 -->
-      <div v-if="termOptions.length > 0" class="term-selector-bar">
-        <div class="term-label-wrap">
-          <ion-icon :icon="calendarNumberOutline" color="primary"></ion-icon>
-          <span>学期</span>
-        </div>
-        <button type="button" class="term-picker-btn" @click="showTermPicker = true">
-          <span class="term-picker-text">{{ selectedTermLabel }}</span>
-          <ion-badge v-if="selectedTermIsCurrent" color="primary" class="term-current-badge">当前</ion-badge>
-          <ion-icon :icon="chevronDownOutline" class="term-picker-chevron"></ion-icon>
-        </button>
+      <!-- 学期切换行（紧凑一行）：左学期名 + 当前徽标，右缓存小字 + 下拉箭头，整行可点 -->
+      <button
+        v-if="termOptions.length > 0"
+        type="button"
+        class="term-selector-bar"
+        @click="showTermPicker = true"
+      >
+        <span class="term-picker-text">{{ selectedTermLabel }}</span>
+        <ion-badge v-if="selectedTermIsCurrent" color="primary" class="term-current-badge">当前</ion-badge>
+        <span class="term-bar-spacer"></span>
+        <cache-age-label
+          :updated-at="activeSegment === 'schedule' ? scheduleStore.lastUpdatedAt : campusStore.examsLastUpdatedAt"
+        />
+        <ion-icon :icon="chevronDownOutline" class="term-picker-chevron"></ion-icon>
+      </button>
+      <div v-else class="cache-bar">
+        <cache-age-label
+          :updated-at="activeSegment === 'schedule' ? scheduleStore.lastUpdatedAt : campusStore.examsLastUpdatedAt"
+        />
       </div>
     </ion-header>
 
@@ -65,11 +73,6 @@
 
       <!-- ====================== 视图 1：课程表 ====================== -->
       <div v-if="activeSegment === 'schedule'">
-        <!-- 功能 3：缓存优先标注（先显示本地缓存，标更新时间；超 30 天标已过期） -->
-        <div class="cache-bar">
-          <cache-age-label :updated-at="scheduleStore.lastUpdatedAt" />
-        </div>
-
         <!-- 功能 2：下一节课 + 倒计时 -->
         <next-class-card />
 
@@ -344,11 +347,6 @@
 
       <!-- ====================== 视图 2：期末考试日程 ====================== -->
       <div v-else class="exams-container">
-        <!-- 功能 3：缓存优先标注 -->
-        <div class="cache-bar">
-          <cache-age-label :updated-at="campusStore.examsLastUpdatedAt" />
-        </div>
-
         <div v-if="campusStore.examsError && visibleExams.length > 0" class="inline-error-banner" role="alert">
           <div class="inline-error-content">
             <ion-icon :icon="alertCircleOutline" color="danger"></ion-icon>
@@ -877,7 +875,6 @@ import {
   gridOutline,
   listOutline,
   calendarOutline,
-  calendarNumberOutline,
   chevronDownOutline,
   checkmarkOutline,
   closeOutline,
@@ -1757,35 +1754,27 @@ const getUrgencyColor = (level: string): string => {
 .term-selector-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
   padding: 4px 14px;
-  background: var(--tj-surface-subtle);
-  border-bottom: 1px solid var(--tj-border-subtle);
-  font-size: 13px;
-}
-
-.term-label-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--tj-text-secondary);
-  font-weight: 500;
-}
-
-.term-picker-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 6px 4px 10px;
   border: none;
-  background: none;
+  border-bottom: 1px solid var(--tj-border-subtle);
+  background: var(--tj-surface-card);
   font-size: 13px;
-  font-weight: 600;
-  color: var(--tj-primary-soft-text);
-  white-space: nowrap;
+  text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+.term-picker-text {
+  font-weight: 600;
+  color: var(--tj-text-primary, var(--tj-text-secondary));
+  white-space: nowrap;
+}
+
+.term-bar-spacer {
+  flex: 1;
 }
 
 .term-current-badge {
