@@ -12,7 +12,7 @@
  *   API GET 只带 cookie；未登录 401。个人 access token 疑似被管理员
  *   禁用（tokens 接口 404），不走 token 路线。
  * - 只读：不提交作业、不写 planner override、不显示分数、不做公告
- *   （Kou 2026-12-21 决策）。
+ *   （Kou 2026-12-21 首版决策；同日全面化后公告/模块/文件/讨论只读展示）。
  */
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -53,6 +53,12 @@ export interface CanvasItem {
 export interface CanvasSnapshot {
   fetchedAt: number;
   items: CanvasItem[];
+  /** 在修课程（全面展示；旧缓存无此字段时为空）。 */
+  courses?: CanvasCourse[];
+  /** 跨课程公告汇总（旧缓存无此字段时为空）。 */
+  announcements?: CanvasAnnouncement[];
+  /** 近期日历事件汇总（旧缓存无此字段时为空）。 */
+  events?: CanvasCalendarEvent[];
 }
 
 export const CANVAS_STATUS_LABELS: Record<CanvasItemStatus, string> = {
@@ -272,6 +278,437 @@ export function formatCanvasDue(dueAt: string | null, now: Date): string {
   return `${datePart} 周${weekday} ${hh}:${mm}`;
 }
 
+
+/* ================= 全面展示：课程 / 作业 / 公告 / 模块 / 文件 / 讨论 / 日历 ================= */
+
+export interface CanvasCourse {
+  id: number;
+  name: string;
+  courseCode: string;
+  termName: string;
+  teachers: string[];
+  workflowState: string;
+  startAt: string | null;
+  endAt: string | null;
+  htmlUrl: string;
+}
+
+export interface CanvasAssignment {
+  id: number;
+  courseId: number;
+  name: string;
+  descriptionHtml: string;
+  dueAt: string | null;
+  unlockAt: string | null;
+  lockAt: string | null;
+  pointsPossible: number | null;
+  submissionTypes: string[];
+  htmlUrl: string;
+  published: boolean;
+  lockedForUser: boolean;
+  status: CanvasItemStatus;
+  /** 已批改分数（submission.score），未批为 null。 */
+  score: number | null;
+  grade: string;
+  submittedAt: string | null;
+  late: boolean;
+  missing: boolean;
+  attempt: number | null;
+}
+
+export interface CanvasAnnouncement {
+  id: number;
+  courseId: number | null;
+  courseName: string;
+  title: string;
+  messageHtml: string;
+  postedAt: string | null;
+  readState: string;
+  unreadCount: number;
+  authorName: string;
+  htmlUrl: string;
+}
+
+export interface CanvasModuleItem {
+  id: number;
+  title: string;
+  type: string;
+  contentId: number | null;
+  htmlUrl: string;
+  indent: number;
+  completed: boolean | null;
+}
+
+export interface CanvasModule {
+  id: number;
+  name: string;
+  position: number;
+  state: string;
+  items: CanvasModuleItem[];
+}
+
+export interface CanvasFile {
+  id: number;
+  displayName: string;
+  filename: string;
+  contentType: string;
+  size: number | null;
+  url: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  locked: boolean;
+}
+
+export interface CanvasDiscussion {
+  id: number;
+  courseId: number;
+  title: string;
+  messageHtml: string;
+  postedAt: string | null;
+  lastReplyAt: string | null;
+  readState: string;
+  unreadCount: number;
+  authorName: string;
+  pinned: boolean;
+  locked: boolean;
+  htmlUrl: string;
+}
+
+export interface CanvasCalendarEvent {
+  id: number;
+  title: string;
+  startAt: string | null;
+  endAt: string | null;
+  courseId: number | null;
+  courseName: string;
+  locationName: string;
+  descriptionHtml: string;
+  htmlUrl: string;
+}
+
+/** 课程详情聚合（各分区独立降级，errors 记不可用分区名）。 */
+export interface CanvasCourseDetail {
+  courseId: number;
+  fetchedAt: number;
+  assignments: CanvasAssignment[];
+  announcements: CanvasAnnouncement[];
+  modules: CanvasModule[];
+  files: CanvasFile[];
+  discussions: CanvasDiscussion[];
+  /** 接口不可用/无权限的分区（files/modules/discussions 等），界面降级提示。 */
+  unavailable: string[];
+}
+
+function isoOrNull(v: unknown): string | null {
+  const raw = str(v);
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function boolOr(v: unknown, fallback = false): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+/** 解析 courses 响应（include[]=term&include[]=teachers）为课程列表（纯函数）。 */
+export function parseCanvasCourses(payload: unknown): CanvasCourse[] {
+  if (!Array.isArray(payload)) return [];
+  const courses: CanvasCourse[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    const term = asRecord(r.term);
+    const teachers = Array.isArray(r.teachers)
+      ? r.teachers
+          .map((t) => str(asRecord(t)?.display_name) || str(asRecord(t)?.name))
+          .filter(Boolean)
+      : [];
+    courses.push({
+      id,
+      name: str(r.name) || str(r.course_code) || `课程 ${id}`,
+      courseCode: str(r.course_code),
+      termName: str(term?.name),
+      teachers,
+      workflowState: str(r.workflow_state),
+      startAt: isoOrNull(r.start_at),
+      endAt: isoOrNull(r.end_at),
+      htmlUrl: normalizeCanvasUrl(str(r.html_url) || `/courses/${id}`),
+    });
+  }
+  return courses;
+}
+
+/** 由 submission 对象推导作业状态（纯函数）。 */
+export function deriveAssignmentStatus(submission: unknown): CanvasItemStatus {
+  const s = asRecord(submission);
+  if (!s) return 'unsubmitted';
+  if (s.excused === true) return 'excused';
+  const state = str(s.workflow_state);
+  if (state === 'graded') return 'graded';
+  if (s.missing === true) return 'missing';
+  if (state === 'submitted' || state === 'pending_review') {
+    return s.late === true ? 'late' : 'submitted';
+  }
+  return 'unsubmitted';
+}
+
+function parseOneAssignment(r: Record<string, unknown>, courseId: number): CanvasAssignment | null {
+  const id = num(r.id);
+  if (id === null) return null;
+  const sub = asRecord(r.submission);
+  return {
+    id,
+    courseId: num(r.course_id) ?? courseId,
+    name: str(r.name) || '未命名作业',
+    descriptionHtml: typeof r.description === 'string' ? r.description : '',
+    dueAt: isoOrNull(r.due_at),
+    unlockAt: isoOrNull(r.unlock_at),
+    lockAt: isoOrNull(r.lock_at),
+    pointsPossible: num(r.points_possible),
+    submissionTypes: Array.isArray(r.submission_types)
+      ? r.submission_types.filter((t): t is string => typeof t === 'string')
+      : [],
+    htmlUrl: normalizeCanvasUrl(str(r.html_url)),
+    published: boolOr(r.published, true),
+    lockedForUser: boolOr(r.locked_for_user),
+    status: deriveAssignmentStatus(sub),
+    score: num(sub?.score),
+    grade: str(sub?.grade),
+    submittedAt: isoOrNull(sub?.submitted_at),
+    late: boolOr(sub?.late),
+    missing: boolOr(sub?.missing),
+    attempt: num(sub?.attempt),
+  };
+}
+
+/** 解析单课 assignments（include[]=submission）列表，按截止升序（无截止最后）。 */
+export function parseCanvasAssignments(payload: unknown, courseId: number): CanvasAssignment[] {
+  if (!Array.isArray(payload)) return [];
+  const list = payload
+    .map((row) => {
+      const r = asRecord(row);
+      return r ? parseOneAssignment(r, courseId) : null;
+    })
+    .filter((a): a is CanvasAssignment => a !== null);
+  const t = (a: CanvasAssignment) =>
+    a.dueAt ? new Date(a.dueAt).getTime() : Number.POSITIVE_INFINITY;
+  return list.sort((a, b) => t(a) - t(b));
+}
+
+/** 解析单个 assignment 详情（纯函数）。 */
+export function parseCanvasAssignment(payload: unknown, courseId: number): CanvasAssignment | null {
+  const r = asRecord(payload);
+  return r ? parseOneAssignment(r, courseId) : null;
+}
+
+function courseIdFromContextCode(code: string): number | null {
+  const m = code.match(/^course_(\d+)$/);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * 解析公告（纯函数）：兼容 discussion_topics?only_announcements=true
+ * 与 /announcements?context_codes[] 两种形态，按发布时间降序。
+ */
+export function parseCanvasAnnouncements(
+  payload: unknown,
+  courseNames: ReadonlyMap<number, string> = new Map(),
+  fallbackCourseId: number | null = null
+): CanvasAnnouncement[] {
+  if (!Array.isArray(payload)) return [];
+  const list: CanvasAnnouncement[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    const courseId =
+      courseIdFromContextCode(str(r.context_code)) ?? num(r.course_id) ?? fallbackCourseId;
+    list.push({
+      id,
+      courseId,
+      courseName: courseId !== null ? courseNames.get(courseId) ?? '' : '',
+      title: str(r.title) || '未命名公告',
+      messageHtml: typeof r.message === 'string' ? r.message : '',
+      postedAt: isoOrNull(r.posted_at) || isoOrNull(r.created_at),
+      readState: str(r.read_state),
+      unreadCount: num(r.unread_count) ?? 0,
+      authorName: str(asRecord(r.author)?.display_name) || str(asRecord(r.author)?.name),
+      htmlUrl: normalizeCanvasUrl(str(r.html_url)),
+    });
+  }
+  const t = (a: CanvasAnnouncement) =>
+    a.postedAt ? new Date(a.postedAt).getTime() : 0;
+  return list.sort((a, b) => t(b) - t(a));
+}
+
+/** 解析 modules（include[]=items）结构（纯函数）。 */
+export function parseCanvasModules(payload: unknown): CanvasModule[] {
+  if (!Array.isArray(payload)) return [];
+  const modules: CanvasModule[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    const items: CanvasModuleItem[] = [];
+    if (Array.isArray(r.items)) {
+      for (const itemRow of r.items) {
+        const it = asRecord(itemRow);
+        if (!it) continue;
+        const itemId = num(it.id);
+        if (itemId === null) continue;
+        const req = asRecord(it.completion_requirement);
+        items.push({
+          id: itemId,
+          title: str(it.title) || '未命名条目',
+          type: str(it.type),
+          contentId: num(it.content_id),
+          htmlUrl: normalizeCanvasUrl(str(it.html_url) || str(it.url)),
+          indent: num(it.indent) ?? 0,
+          completed: req ? boolOr(req.completed) : null,
+        });
+      }
+    }
+    modules.push({
+      id,
+      name: str(r.name) || `模块 ${id}`,
+      position: num(r.position) ?? 0,
+      state: str(r.state),
+      items,
+    });
+  }
+  return modules.sort((a, b) => a.position - b.position);
+}
+
+/** 解析课程 files 列表，按更新时间降序（纯函数）。 */
+export function parseCanvasFiles(payload: unknown): CanvasFile[] {
+  if (!Array.isArray(payload)) return [];
+  const files: CanvasFile[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    files.push({
+      id,
+      displayName: str(r.display_name) || str(r.filename) || `文件 ${id}`,
+      filename: str(r.filename),
+      contentType: str(r['content-type']) || str(r.content_type),
+      size: num(r.size),
+      url: normalizeCanvasUrl(str(r.url)),
+      createdAt: isoOrNull(r.created_at),
+      updatedAt: isoOrNull(r.updated_at),
+      locked: boolOr(r.locked) || boolOr(r.hidden),
+    });
+  }
+  const t = (f: CanvasFile) => (f.updatedAt ? new Date(f.updatedAt).getTime() : 0);
+  return files.sort((a, b) => t(b) - t(a));
+}
+
+/** 解析讨论区列表（自动排除公告条目），按最后回复降序（纯函数）。 */
+export function parseCanvasDiscussions(payload: unknown, courseId: number): CanvasDiscussion[] {
+  if (!Array.isArray(payload)) return [];
+  const list: CanvasDiscussion[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r || r.is_announcement === true) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    list.push({
+      id,
+      courseId,
+      title: str(r.title) || '未命名讨论',
+      messageHtml: typeof r.message === 'string' ? r.message : '',
+      postedAt: isoOrNull(r.posted_at) || isoOrNull(r.created_at),
+      lastReplyAt: isoOrNull(r.last_reply_at),
+      readState: str(r.read_state),
+      unreadCount: num(r.unread_count) ?? 0,
+      authorName: str(asRecord(r.author)?.display_name) || str(asRecord(r.author)?.name),
+      pinned: boolOr(r.pinned),
+      locked: boolOr(r.locked),
+      htmlUrl: normalizeCanvasUrl(str(r.html_url)),
+    });
+  }
+  const t = (d: CanvasDiscussion) =>
+    d.lastReplyAt ? new Date(d.lastReplyAt).getTime() : d.postedAt ? new Date(d.postedAt).getTime() : 0;
+  return list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || t(b) - t(a));
+}
+
+/** 解析 users/self/upcoming_events 日历事件汇总，按开始时间升序（纯函数）。 */
+export function parseCanvasUpcomingEvents(
+  payload: unknown,
+  courseNames: ReadonlyMap<number, string> = new Map()
+): CanvasCalendarEvent[] {
+  if (!Array.isArray(payload)) return [];
+  const events: CanvasCalendarEvent[] = [];
+  for (const row of payload) {
+    const r = asRecord(row);
+    if (!r) continue;
+    const id = num(r.id);
+    if (id === null) continue;
+    const assignment = asRecord(r.assignment);
+    const courseId =
+      courseIdFromContextCode(str(r.context_code)) ?? num(assignment?.course_id);
+    events.push({
+      id,
+      title: str(r.title) || '未命名事件',
+      startAt: isoOrNull(r.start_at) || isoOrNull(assignment?.due_at),
+      endAt: isoOrNull(r.end_at),
+      courseId,
+      courseName: courseId !== null ? courseNames.get(courseId) ?? '' : '',
+      locationName: str(r.location_name),
+      descriptionHtml: typeof r.description === 'string' ? r.description : '',
+      htmlUrl: normalizeCanvasUrl(str(r.html_url)),
+    });
+  }
+  const t = (e: CanvasCalendarEvent) =>
+    e.startAt ? new Date(e.startAt).getTime() : Number.POSITIVE_INFINITY;
+  return events.sort((a, b) => t(a) - t(b));
+}
+
+/**
+ * 作业说明/公告正文 HTML 安全渲染清洗（纯函数）：
+ * 去脚本/样式/嵌入/表单元素、事件属性与 javascript: 链接，
+ * 相对 href/src 补全为 Canvas 绝对地址。只读展示用。
+ */
+export function sanitizeCanvasHtml(html: string): string {
+  if (!html) return '';
+  let out = html;
+  out = out.replace(
+    /<(script|style|iframe|object|embed|form|link|meta|title|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    ''
+  );
+  out = out.replace(/<(script|style|iframe|object|embed|form|link|meta|input|button)\b[^>]*\/?>/gi, '');
+  // 事件属性与 srcdoc
+  out = out.replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  out = out.replace(/\s+srcdoc\s*=\s*("[^"]*"|'[^']*')/gi, '');
+  // href/src：javascript:/data:text/html 去掉，相对路径补全
+  out = out.replace(
+    /\s(href|src)\s*=\s*("([^"]*)"|'([^']*)')/gi,
+    (_m, attr: string, _q: string, dq?: string, sq?: string) => {
+      const url = (dq ?? sq ?? '').trim();
+      if (/^(javascript|vbscript|data\s*:\s*text\/html)/i.test(url)) return '';
+      if (/^https?:\/\//i.test(url) || url.startsWith('data:image/') || url.startsWith('#')) {
+        return ` ${attr}="${url.replace(/"/g, '&quot;')}"`;
+      }
+      const abs = `${CANVAS_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+      return ` ${attr}="${abs.replace(/"/g, '&quot;')}"`;
+    }
+  );
+  return out;
+}
+
+/** 文件大小展示（纯函数）。 */
+export function formatCanvasFileSize(size: number | null): string {
+  if (size === null || size < 0) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /* ================= 同步节流（纯判定） ================= */
 
 /** 自动同步最小间隔：距上次成功满 1 天（与全量同步统一日级，Kou 2026-12-21）。 */
@@ -367,6 +804,11 @@ const LAST_SUCCESS_KEY = 'canvas_sync_last_success_at';
 const LAST_ATTEMPT_KEY = 'canvas_sync_last_attempt_at';
 /** 截止提醒开关（默认开，Kou 2026-12-21 决策；设置里可关）。 */
 const REMINDER_ENABLED_KEY = 'canvas_reminder_enabled';
+/** 课程详情缓存键前缀与索引（登出/清缓存时一并清）。 */
+const COURSE_CACHE_INDEX_KEY = 'canvas_course_cache_ids';
+function courseDetailKey(courseId: number): string {
+  return `canvas_course_detail_${courseId}`;
+}
 const REMINDER_SCHEDULED_IDS_KEY = 'canvas_reminder_scheduled_ids';
 const REMINDER_ELECTRON_PLANNED_KEY = 'canvas_reminder_electron_planned';
 const REMINDER_ELECTRON_FIRED_IDS_KEY = 'canvas_reminder_electron_fired_ids';
@@ -395,10 +837,14 @@ export class CanvasService {
   static async clearLocalData(): Promise<void> {
     this.resetSession();
     await this.cancelReminders().catch(() => undefined);
+    const courseCacheIds =
+      (await StorageService.get<number[]>(COURSE_CACHE_INDEX_KEY).catch(() => null)) ?? [];
     await Promise.all([
       StorageService.remove(SNAPSHOT_KEY),
       StorageService.remove(LAST_SUCCESS_KEY),
       StorageService.remove(LAST_ATTEMPT_KEY),
+      StorageService.remove(COURSE_CACHE_INDEX_KEY),
+      ...courseCacheIds.map((id) => StorageService.remove(courseDetailKey(id))),
     ]);
   }
 
@@ -583,6 +1029,132 @@ export class CanvasService {
     return items;
   }
 
+  /** 分页拉取列表接口（跟 Link 头，上限 5 页），返回合并数组。 */
+  private static async canvasGetAll(url: string): Promise<unknown[]> {
+    const rows: unknown[] = [];
+    let next: string | null = url;
+    for (let page = 0; page < 5 && next; page++) {
+      const { data, headers } = await this.canvasGet(next);
+      if (Array.isArray(data)) rows.push(...data);
+      next = parseCanvasNextLink(headers.link);
+    }
+    return rows;
+  }
+
+  /** 单分区拉取降级：失败记入 unavailable 并返回空，不阻断其他分区。 */
+  private static async fetchSection<T>(
+    name: string,
+    unavailable: string[],
+    fn: () => Promise<T>,
+    empty: T
+  ): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      unavailable.push(name);
+      logger.info(
+        `[Canvas] 分区 ${name} 不可用，降级为空：${err instanceof Error ? err.message : String(err)}`
+      );
+      return empty;
+    }
+  }
+
+  /** 读取课程详情缓存（离线可看）。 */
+  static async loadCourseDetailCache(courseId: number): Promise<CanvasCourseDetail | null> {
+    const cached = await StorageService.get<CanvasCourseDetail>(courseDetailKey(courseId));
+    if (!cached || cached.courseId !== courseId || typeof cached.fetchedAt !== 'number') {
+      return null;
+    }
+    return cached;
+  }
+
+  /**
+   * 拉取课程详情全部分区（作业/公告/模块/文件/讨论），各分区独立降级：
+   * 接口不可用（文件/模块/讨论常因课程未开放对应页签而 403/404）记入
+   * unavailable，界面显示降级提示，不整页报错。结果写本地缓存。
+   */
+  static async fetchCourseDetail(courseId: number): Promise<CanvasCourseDetail> {
+    const unavailable: string[] = [];
+    const base = `${CANVAS_BASE_URL}/api/v1/courses/${courseId}`;
+    const [assignments, announcements, modules, files, discussions] = await Promise.all([
+      this.fetchSection('assignments', unavailable, async () =>
+        parseCanvasAssignments(
+          await this.canvasGetAll(`${base}/assignments?include[]=submission&per_page=100`),
+          courseId
+        ), [] as CanvasAssignment[]),
+      this.fetchSection('announcements', unavailable, async () =>
+        parseCanvasAnnouncements(
+          await this.canvasGetAll(
+            `${base}/discussion_topics?only_announcements=true&per_page=50`
+          ),
+          new Map(),
+          courseId
+        ), [] as CanvasAnnouncement[]),
+      this.fetchSection('modules', unavailable, async () =>
+        parseCanvasModules(
+          await this.canvasGetAll(`${base}/modules?include[]=items&per_page=100`)
+        ), [] as CanvasModule[]),
+      this.fetchSection('files', unavailable, async () =>
+        parseCanvasFiles(await this.canvasGetAll(`${base}/files?per_page=100`)),
+        [] as CanvasFile[]),
+      this.fetchSection('discussions', unavailable, async () =>
+        parseCanvasDiscussions(
+          await this.canvasGetAll(`${base}/discussion_topics?per_page=50`),
+          courseId
+        ), [] as CanvasDiscussion[]),
+    ]);
+    const detail: CanvasCourseDetail = {
+      courseId,
+      fetchedAt: Date.now(),
+      assignments,
+      announcements,
+      modules,
+      files,
+      discussions,
+      unavailable,
+    };
+    const index =
+      (await StorageService.get<number[]>(COURSE_CACHE_INDEX_KEY).catch(() => null)) ?? [];
+    await Promise.all([
+      StorageService.set(courseDetailKey(courseId), detail),
+      StorageService.set(
+        COURSE_CACHE_INDEX_KEY,
+        Array.from(new Set([...index, courseId]))
+      ),
+    ]).catch(() => undefined);
+    logger.info(
+      `[Canvas] 课程详情 course=${courseId} 作业=${assignments.length} 公告=${announcements.length} ` +
+        `模块=${modules.length} 文件=${files.length} 讨论=${discussions.length} 不可用=${unavailable.join(',') || '无'}`
+    );
+    return detail;
+  }
+
+  /** 作业详情（说明正文/分数/提交状态），只读。 */
+  static async fetchAssignmentDetail(
+    courseId: number,
+    assignmentId: number
+  ): Promise<CanvasAssignment> {
+    const { data } = await this.canvasGet(
+      `${CANVAS_BASE_URL}/api/v1/courses/${courseId}/assignments/${assignmentId}?include[]=submission`
+    );
+    const parsed = parseCanvasAssignment(data, courseId);
+    if (!parsed) throw new Error('作业详情解析失败');
+    return parsed;
+  }
+
+  /** 公告/讨论主题详情（正文），只读。 */
+  static async fetchTopicDetail(
+    courseId: number,
+    topicId: number
+  ): Promise<CanvasAnnouncement> {
+    const { data } = await this.canvasGet(
+      `${CANVAS_BASE_URL}/api/v1/courses/${courseId}/discussion_topics/${topicId}`
+    );
+    const parsed = parseCanvasAnnouncements([data], new Map(), courseId)[0];
+    if (!parsed) throw new Error('主题详情解析失败');
+    return parsed;
+  }
+
   /** 读取本地缓存快照（离线可看）。 */
   static async loadSnapshot(): Promise<CanvasSnapshot | null> {
     const snap = await StorageService.get<CanvasSnapshot>(SNAPSHOT_KEY);
@@ -607,19 +1179,43 @@ export class CanvasService {
 
   private static async doSync(): Promise<CanvasSnapshot> {
     await StorageService.set(LAST_ATTEMPT_KEY, Date.now()).catch(() => undefined);
-    let courseNames = new Map<number, string>();
+    let courses: CanvasCourse[] = [];
     try {
-      const { data } = await this.canvasGet(
-        `${CANVAS_BASE_URL}/api/v1/courses?enrollment_state=active&per_page=100`
+      const rows = await this.canvasGetAll(
+        `${CANVAS_BASE_URL}/api/v1/courses?enrollment_state=active&per_page=100` +
+          `&include[]=term&include[]=teachers`
       );
-      courseNames = parseCanvasCourseNames(data);
+      courses = parseCanvasCourses(rows);
     } catch (err) {
       logger.info(
-        `[Canvas] courses 名称映射失败，用 context_name：${err instanceof Error ? err.message : String(err)}`
+        `[Canvas] courses 拉取失败，课程列表降级为空：${err instanceof Error ? err.message : String(err)}`
       );
     }
+    const courseNames = new Map(courses.map((c) => [c.id, c.name]));
     const items = await this.fetchPlannerItems(courseNames);
-    const snapshot: CanvasSnapshot = { fetchedAt: Date.now(), items };
+    // 全局公告/日历事件汇总：独立降级，失败不阻断待办主数据。
+    const unavailable: string[] = [];
+    const announcements = courses.length
+      ? await this.fetchSection('announcements', unavailable, async () => {
+          const codes = courses.map((c) => `context_codes[]=course_${c.id}`).join('&');
+          return parseCanvasAnnouncements(
+            await this.canvasGetAll(`${CANVAS_BASE_URL}/api/v1/announcements?${codes}&per_page=50`),
+            courseNames
+          );
+        }, [] as CanvasAnnouncement[])
+      : [];
+    const events = await this.fetchSection('events', unavailable, async () =>
+      parseCanvasUpcomingEvents(
+        await this.canvasGetAll(`${CANVAS_BASE_URL}/api/v1/users/self/upcoming_events?per_page=50`),
+        courseNames
+      ), [] as CanvasCalendarEvent[]);
+    const snapshot: CanvasSnapshot = {
+      fetchedAt: Date.now(),
+      items,
+      courses,
+      announcements,
+      events,
+    };
     await Promise.all([
       StorageService.set(SNAPSHOT_KEY, snapshot),
       StorageService.set(LAST_SUCCESS_KEY, snapshot.fetchedAt),
@@ -627,7 +1223,7 @@ export class CanvasService {
     const unsubmitted = items.filter(
       (i) => effectiveCanvasStatus(i, new Date()) === 'unsubmitted'
     ).length;
-    logger.info(`[Canvas] 同步完成 条目=${items.length} 未交=${unsubmitted}`);
+    logger.info(`[Canvas] 同步完成 条目=${items.length} 未交=${unsubmitted} 课程=${courses.length} 公告=${announcements.length} 事件=${events.length}`);
     await this.refreshRemindersIfEnabled(items).catch((err) => {
       logger.info(
         `[Canvas] 截止提醒重排失败：${err instanceof Error ? err.message : String(err)}`

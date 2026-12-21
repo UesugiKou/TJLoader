@@ -15,6 +15,17 @@ import {
   buildCanvasReminderNotifications,
   CANVAS_REMINDER_MAX_COUNT,
   CANVAS_AUTO_SYNC_MIN_INTERVAL_MS,
+  parseCanvasCourses,
+  parseCanvasAssignments,
+  parseCanvasAssignment,
+  parseCanvasAnnouncements,
+  parseCanvasModules,
+  parseCanvasFiles,
+  parseCanvasDiscussions,
+  parseCanvasUpcomingEvents,
+  sanitizeCanvasHtml,
+  formatCanvasFileSize,
+  deriveAssignmentStatus,
   type CanvasItem,
 } from '../src/services/canvas';
 import { CLASS_REMINDER_MAX_COUNT } from '../src/services/reminderService';
@@ -265,5 +276,100 @@ check('只读不调写接口', !/method:\s*'(POST|PUT|DELETE|PATCH)'/.test(canva
 // 2026-12-21 真机 401 回归：会话换取链必须带浏览器式 Accept，否则 Canvas 直接 401 不跳转
 check('会话换取带 Accept text/html', canvasService.includes("Accept: 'text/html,application/xhtml+xml'"));
 check('会话换取校验 _normandy_session 落 jar', canvasService.includes('map._normandy_session'));
+
+/* ---------- 全面展示解析（2026-12-21） ---------- */
+const courses = parseCanvasCourses([
+  {
+    id: 101, name: '测试课程甲', course_code: 'TEST101', workflow_state: 'available',
+    term: { id: 1, name: '2026-2027-1' },
+    teachers: [{ display_name: '李华' }, { name: '王老师' }, {}],
+    start_at: '2026-09-14T00:00:00Z', end_at: null,
+  },
+  { name: '无 id 课程' },
+  'junk',
+]);
+check('课程解析含学期与教师', courses.length === 1 && courses[0].termName === '2026-2027-1' && courses[0].teachers.join(',') === '李华,王老师');
+check('课程链接补全', courses[0].htmlUrl === 'https://canvas.tongji.edu.cn/courses/101');
+
+const assignments = parseCanvasAssignments([
+  {
+    id: 2, course_id: 101, name: '作业乙', description: '<p>说明</p>',
+    due_at: '2026-12-25T15:59:00Z', points_possible: 100,
+    submission_types: ['online_upload'], html_url: '/courses/101/assignments/2',
+    published: true, locked_for_user: false,
+    submission: { workflow_state: 'graded', score: 88, grade: '88', submitted_at: '2026-12-20T10:00:00Z', late: true, attempt: 1 },
+  },
+  {
+    id: 1, name: '作业甲', due_at: '2026-12-22T15:59:00Z', points_possible: 10,
+    submission: { workflow_state: 'unsubmitted', missing: false },
+  },
+  { id: 3, name: '无截止作业', submission: null },
+], 101);
+check('作业按截止升序无截止最后', assignments.map((a) => a.id).join(',') === '1,2,3');
+check('作业分数与状态', assignments[1].status === 'graded' && assignments[1].score === 88 && assignments[1].late === true);
+check('作业未交状态', assignments[0].status === 'unsubmitted' && assignments[2].status === 'unsubmitted');
+check('作业详情单条解析', parseCanvasAssignment({ id: 9, name: '详情作业' }, 101)?.courseId === 101);
+check('提交状态迟交', deriveAssignmentStatus({ workflow_state: 'submitted', late: true }) === 'late');
+check('提交状态缺交', deriveAssignmentStatus({ workflow_state: 'unsubmitted', missing: true }) === 'missing');
+
+const anns = parseCanvasAnnouncements([
+  { id: 11, context_code: 'course_101', title: '旧公告', message: '<p>a</p>', posted_at: '2026-12-18T00:00:00Z', read_state: 'read', author: { display_name: '李华' } },
+  { id: 12, context_code: 'course_102', title: '新公告', posted_at: '2026-12-20T00:00:00Z', read_state: 'unread', unread_count: 2 },
+], new Map([[101, '测试课程甲']]));
+check('公告按发布时间降序', anns[0].id === 12 && anns[1].courseName === '测试课程甲' && anns[0].courseId === 102);
+check('公告单课兜底 courseId', parseCanvasAnnouncements([{ id: 1, title: 'x' }], new Map(), 101)[0].courseId === 101);
+
+const modules = parseCanvasModules([
+  { id: 2, name: '第二章', position: 2, state: 'locked', items: [] },
+  {
+    id: 1, name: '第一章', position: 1, state: 'active',
+    items: [
+      { id: 21, title: '作业甲', type: 'Assignment', content_id: 1, indent: 0, completion_requirement: { completed: true } },
+      { id: 22, title: '讲义', type: 'File', content_id: 55, html_url: '/courses/101/files/55' },
+    ],
+  },
+]);
+check('模块按 position 排序', modules[0].name === '第一章' && modules[0].items.length === 2);
+check('模块条目完成标记', modules[0].items[0].completed === true && modules[0].items[1].completed === null);
+
+const files = parseCanvasFiles([
+  { id: 1, display_name: '旧讲义.pdf', 'content-type': 'application/pdf', size: 2048, url: '/files/1/download', updated_at: '2026-12-01T00:00:00Z' },
+  { id: 2, filename: 'new.pptx', size: 3 * 1024 * 1024, updated_at: '2026-12-20T00:00:00Z', locked: true },
+]);
+check('文件按更新降序', files[0].id === 2 && files[0].displayName === 'new.pptx' && files[0].locked === true);
+check('文件大小文案', formatCanvasFileSize(2048) === '2.0 KB' && formatCanvasFileSize(null) === '');
+
+const discussions = parseCanvasDiscussions([
+  { id: 1, title: '公告条目', is_announcement: true },
+  { id: 2, title: '普通讨论', last_reply_at: '2026-12-19T00:00:00Z', unread_count: 3 },
+  { id: 3, title: '置顶讨论', pinned: true, last_reply_at: '2026-12-10T00:00:00Z' },
+], 101);
+check('讨论排除公告且置顶优先', discussions.length === 2 && discussions[0].id === 3);
+
+const events = parseCanvasUpcomingEvents([
+  { id: 2, title: '晚事件', start_at: '2026-12-24T00:00:00Z', context_code: 'course_101', location_name: '教室甲' },
+  { id: 1, title: '早事件', start_at: '2026-12-22T00:00:00Z', assignment: { course_id: 101, due_at: '2026-12-22T00:00:00Z' } },
+], new Map([[101, '测试课程甲']]));
+check('日历事件升序与课程名', events[0].id === 1 && events[0].courseName === '测试课程甲' && events[1].locationName === '教室甲');
+
+const dirty = sanitizeCanvasHtml(
+  '<p onclick="evil()">正文<script>alert(1)</script>' +
+    '<a href="javascript:alert(1)">坏链</a>' +
+    '<a href="/courses/101/files/9">附件</a>' +
+    '<img src="/images/x.png" onerror="evil()">' +
+    '<iframe src="https://example.com"></iframe></p>'
+);
+check('HTML 清洗去脚本与事件属性', !dirty.includes('<script') && !dirty.includes('onclick') && !dirty.includes('onerror') && !dirty.includes('<iframe'));
+check('HTML 清洗去 javascript 链接', !dirty.includes('javascript:'));
+check('HTML 相对链接补全', dirty.includes('href="https://canvas.tongji.edu.cn/courses/101/files/9"') && dirty.includes('src="https://canvas.tongji.edu.cn/images/x.png"'));
+check('HTML 空输入', sanitizeCanvasHtml('') === '');
+
+const courseView = readFileSync(resolve('src/views/CanvasCourseView.vue'), 'utf8');
+check('课程详情五分区', ['assignments', 'announcements', 'modules', 'files', 'discussions'].every((k) => courseView.includes(`value="${k}"`)));
+const detailView = readFileSync(resolve('src/views/CanvasDetailView.vue'), 'utf8');
+check('详情页正文清洗渲染', detailView.includes('sanitizeCanvasHtml') && detailView.includes('v-html'));
+check('路由有课程/作业/主题详情', router.includes("canvas/course/:courseId") && router.includes('canvas/assignment/:courseId/:assignmentId') && router.includes('canvas/topic/:courseId/:topicId'));
+check('全面展示仍只读', !/method:\s*'(POST|PUT|DELETE|PATCH)'/.test(canvasService));
+
 
 console.log(`\nCanvas 验证通过：${passed} 条断言`);

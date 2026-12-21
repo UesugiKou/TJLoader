@@ -71,7 +71,7 @@ export const CACHE_MODULES: CacheModule[] = [
     id: 'canvas',
     label: 'Canvas',
     updatedAtKey: null,
-    keys: ['canvas_snapshot', 'canvas_sync_last_success_at', 'canvas_sync_last_attempt_at'],
+    keys: ['canvas_snapshot', 'canvas_sync_last_success_at', 'canvas_sync_last_attempt_at', 'canvas_course_cache_ids'],
   },
 ];
 
@@ -122,5 +122,11 @@ export async function getCacheOverview(): Promise<CacheOverviewItem[]> {
  * 不动凭据、会话、用户资料与任何偏好；调用方负责重置内存中的 store。
  */
 export async function clearDataCaches(): Promise<void> {
-  await Promise.all(allCacheKeys().map((key) => StorageService.remove(key)));
+  // Canvas 课程详情缓存键带课程 id，按索引逐个清。
+  const courseCacheIds =
+    (await StorageService.get<number[]>('canvas_course_cache_ids').catch(() => null)) ?? [];
+  await Promise.all([
+    ...allCacheKeys().map((key) => StorageService.remove(key)),
+    ...courseCacheIds.map((id) => StorageService.remove(`canvas_course_detail_${id}`)),
+  ]);
 }

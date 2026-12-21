@@ -52,6 +52,18 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/CanvasView.vue'),
       },
       {
+        path: 'canvas/course/:courseId',
+        component: () => import('@/views/CanvasCourseView.vue'),
+      },
+      {
+        path: 'canvas/assignment/:courseId/:assignmentId',
+        component: () => import('@/views/CanvasDetailView.vue'),
+      },
+      {
+        path: 'canvas/topic/:courseId/:topicId',
+        component: () => import('@/views/CanvasDetailView.vue'),
+      },
+      {
         // 服务目录已合并进校园服务页，旧路径重定向到目录分区。
         path: 'catalog',
         redirect: { path: '/tabs/services', query: { section: 'catalog' } },

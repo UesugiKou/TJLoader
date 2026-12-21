@@ -9,6 +9,22 @@
           </ion-button>
         </ion-buttons>
       </ion-toolbar>
+      <ion-toolbar color="primary">
+        <ion-segment :value="section" @ionChange="handleSectionChange">
+          <ion-segment-button value="todo">
+            <ion-label>待办</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="courses">
+            <ion-label>课程</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="announcements">
+            <ion-label>公告</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="calendar">
+            <ion-label>日历</ion-label>
+          </ion-segment-button>
+        </ion-segment>
+      </ion-toolbar>
     </ion-header>
 
     <ion-content :fullscreen="true">
@@ -45,16 +61,24 @@
       />
 
       <view-state-panel
-        v-else-if="!snapshot || snapshot.items.length === 0"
+        v-else-if="!snapshot"
         state="empty"
         :icon="clipboardOutline"
-        title="暂无作业"
-        message="近期没有 Canvas 作业截止。"
+        title="暂无 Canvas 数据"
+        message="同步后显示作业、课程与公告。"
         action-label="同步 Canvas"
         @action="handleManualRefresh"
       />
 
-      <template v-else>
+      <!-- 待办：截止分组（原视图保留） -->
+      <template v-else-if="section === 'todo'">
+        <view-state-panel
+          v-if="snapshot.items.length === 0"
+          state="empty"
+          :icon="clipboardOutline"
+          title="暂无作业"
+          message="近期没有 Canvas 作业截止。"
+        />
         <section v-for="group in groups" :key="group.key" class="canvas-group">
           <h2 class="group-title">{{ group.label }}（{{ group.items.length }}）</h2>
           <ion-list :inset="true" class="canvas-list">
@@ -80,6 +104,104 @@
         </section>
       </template>
 
+      <!-- 课程：在修课程列表 -->
+      <template v-else-if="section === 'courses'">
+        <ion-searchbar
+          v-model="courseKeyword"
+          placeholder="搜索课程 / 教师"
+          :debounce="150"
+        ></ion-searchbar>
+        <view-state-panel
+          v-if="filteredCourses.length === 0"
+          state="empty"
+          :icon="bookOutline"
+          title="暂无课程"
+          message="同步后显示在修课程。"
+        />
+        <ion-list v-else :inset="true" class="canvas-list">
+          <ion-item
+            v-for="course in filteredCourses"
+            :key="course.id"
+            button
+            :detail="true"
+            @click="openCourse(course)"
+          >
+            <ion-label class="ion-text-wrap">
+              <h3>{{ course.name }}</h3>
+              <p>{{ courseMeta(course) }}</p>
+            </ion-label>
+            <ion-badge v-if="courseUnsubmitted(course.id) > 0" slot="end" class="badge-unsubmitted">
+              未交 {{ courseUnsubmitted(course.id) }}
+            </ion-badge>
+          </ion-item>
+        </ion-list>
+      </template>
+
+      <!-- 公告：跨课程汇总 -->
+      <template v-else-if="section === 'announcements'">
+        <view-state-panel
+          v-if="announcements.length === 0"
+          state="empty"
+          :icon="megaphoneOutline"
+          title="暂无公告"
+          message="近期没有课程公告。"
+        />
+        <ion-list v-else :inset="true" class="canvas-list">
+          <ion-item
+            v-for="ann in announcements"
+            :key="`${ann.courseId}-${ann.id}`"
+            button
+            :detail="true"
+            @click="openAnnouncement(ann)"
+          >
+            <span
+              v-if="ann.readState === 'unread'"
+              class="status-dot status-unsubmitted"
+              slot="start"
+            ></span>
+            <ion-label class="ion-text-wrap">
+              <h3>{{ ann.title }}</h3>
+              <p>
+                <span v-if="ann.courseName">{{ ann.courseName }} · </span>{{ formatPosted(ann.postedAt) }}
+                <span v-if="ann.authorName"> · {{ ann.authorName }}</span>
+              </p>
+            </ion-label>
+            <ion-badge v-if="ann.readState === 'unread'" slot="end" class="badge-unsubmitted">
+              未读
+            </ion-badge>
+          </ion-item>
+        </ion-list>
+      </template>
+
+      <!-- 日历：近期事件汇总 -->
+      <template v-else>
+        <view-state-panel
+          v-if="events.length === 0"
+          state="empty"
+          :icon="calendarOutline"
+          title="暂无日历事件"
+          message="近期没有 Canvas 日历事件。"
+        />
+        <ion-list v-else :inset="true" class="canvas-list">
+          <ion-item
+            v-for="event in events"
+            :key="event.id"
+            button
+            :detail="true"
+            @click="openExternal(event.htmlUrl)"
+          >
+            <ion-label class="ion-text-wrap">
+              <h3>{{ event.title }}</h3>
+              <p>
+                {{ formatDueAt(event.startAt) }}
+                <span v-if="event.courseName"> · {{ event.courseName }}</span>
+                <span v-if="event.locationName"> · {{ event.locationName }}</span>
+              </p>
+            </ion-label>
+          </ion-item>
+        </ion-list>
+      </template>
+
       <ion-toast
         :is-open="showToast"
         :message="toastMessage"
@@ -97,6 +219,7 @@ let permissionRequestedThisSession = false;
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import {
   IonPage,
   IonHeader,
@@ -113,9 +236,19 @@ import {
   IonRefresher,
   IonRefresherContent,
   IonToast,
+  IonSegment,
+  IonSegmentButton,
+  IonSearchbar,
   onIonViewWillEnter,
 } from '@ionic/vue';
-import { alertCircleOutline, clipboardOutline, refreshOutline } from 'ionicons/icons';
+import {
+  alertCircleOutline,
+  bookOutline,
+  calendarOutline,
+  clipboardOutline,
+  megaphoneOutline,
+  refreshOutline,
+} from 'ionicons/icons';
 import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
 import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
 import {
@@ -124,6 +257,8 @@ import {
   effectiveCanvasStatus,
   formatCanvasDue,
   groupCanvasItems,
+  type CanvasAnnouncement,
+  type CanvasCourse,
   type CanvasItem,
   type CanvasSnapshot,
 } from '@/services/canvas';
@@ -132,12 +267,15 @@ import { openExternalUrl } from '@/services/externalBrowser';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
+const router = useRouter();
 const snapshot = ref<CanvasSnapshot | null>(null);
 const isSyncing = ref(false);
 const error = ref('');
 const now = ref(new Date());
 const showToast = ref(false);
 const toastMessage = ref('');
+const section = ref<'todo' | 'courses' | 'announcements' | 'calendar'>('todo');
+const courseKeyword = ref('');
 
 let nowTimer: number | undefined;
 onMounted(() => {
@@ -161,12 +299,75 @@ const unsubmittedCount = computed(() =>
     : 0
 );
 
+const courses = computed(() => snapshot.value?.courses ?? []);
+const announcements = computed(() => snapshot.value?.announcements ?? []);
+const events = computed(() => snapshot.value?.events ?? []);
+
+const filteredCourses = computed(() => {
+  const kw = courseKeyword.value.trim().toLowerCase();
+  if (!kw) return courses.value;
+  return courses.value.filter((c) =>
+    [c.name, c.courseCode, c.termName, ...c.teachers]
+      .join(' ')
+      .toLowerCase()
+      .includes(kw)
+  );
+});
+
 const effectiveStatus = (item: CanvasItem) => effectiveCanvasStatus(item, now.value);
 const statusLabel = (item: CanvasItem) => CANVAS_STATUS_LABELS[effectiveStatus(item)];
 const formatDue = (item: CanvasItem) => formatCanvasDue(item.dueAt, now.value);
+const formatDueAt = (iso: string | null) => formatCanvasDue(iso, now.value);
+const formatPosted = (iso: string | null) =>
+  iso ? formatCanvasDue(iso, now.value) : '';
 
+function courseMeta(course: CanvasCourse): string {
+  return [course.termName, course.courseCode, course.teachers.join('、')]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function courseUnsubmitted(courseId: number): number {
+  if (!snapshot.value) return 0;
+  return snapshot.value.items.filter(
+    (i) => i.courseId === courseId && effectiveCanvasStatus(i, now.value) === 'unsubmitted'
+  ).length;
+}
+
+function handleSectionChange(event: CustomEvent) {
+  section.value = event.detail.value;
+}
+
+/** 待办条目：作业进详情页，其余（测验/讨论）开 Canvas 原页。 */
 const openItem = (item: CanvasItem) => {
+  const assignmentId = Number(item.id.replace(/^assignment-/, ''));
+  if (item.type === 'assignment' && item.courseId !== null && Number.isFinite(assignmentId)) {
+    void router.push(`/tabs/canvas/assignment/${item.courseId}/${assignmentId}`);
+    return;
+  }
   void openExternalUrl(item.htmlUrl);
+};
+
+const openCourse = (course: CanvasCourse) => {
+  void router.push({
+    path: `/tabs/canvas/course/${course.id}`,
+    query: { name: course.name },
+  });
+};
+
+const openAnnouncement = (ann: CanvasAnnouncement) => {
+  if (ann.courseId !== null) {
+    void router.push({
+      path: `/tabs/canvas/topic/${ann.courseId}/${ann.id}`,
+      query: { title: ann.title, course: ann.courseName },
+    });
+    return;
+  }
+  void openExternalUrl(ann.htmlUrl);
+};
+
+const openExternal = (url: string) => {
+  void openExternalUrl(url);
 };
 
 async function loadCache() {
