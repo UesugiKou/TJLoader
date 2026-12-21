@@ -850,7 +850,7 @@ async function testFeatures() {
     tabsPageSrc.includes('v-if="tabVisibility.schedule"') &&
     tabsPageSrc.includes(":style=\"tabStyle('services')\"") &&
     tabsPageSrc.includes(':style="{ order: 99 }"') &&
-    tabsPageSrc.includes('classrooms-tab-btn') &&
+    tabsPageSrc.includes('tab="classrooms"') && tabsPageSrc.includes('href="/tabs/classrooms"') && !tabsPageSrc.includes('empty-classrooms-modal') &&
     !tabsPageSrc.includes('tab="catalog"'));
   const campusServicesSrc = readFileSync(resolve(process.cwd(), 'src/views/CampusServicesView.vue'), 'utf-8');
   check('接线：服务目录分类筛选为页面内展开平铺多选，无全屏弹层与横向滚动 chips 行',
@@ -1016,7 +1016,7 @@ async function testFeatures() {
   check('chips 选中可见：结果不超合法上限', chipScrollLeftToReveal(0, 560, 300, 500, 80) === 260);
   const chipScrollMainSrc = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf-8');
   const emptyClassroomsSrc = readFileSync(
-    resolve(process.cwd(), 'src/components/campus/EmptyClassroomsModal.vue'), 'utf-8');
+    resolve(process.cwd(), 'src/views/ClassroomsView.vue'), 'utf-8');
   check('接线：v-chip-scroll 全局注册且空教室/图书馆 chips 行全覆盖',
     chipScrollMainSrc.includes("app.directive('chip-scroll'") &&
     (emptyClassroomsSrc.match(/v-chip-scroll/g) ?? []).length === 2 &&

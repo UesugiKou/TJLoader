@@ -44,6 +44,10 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/GradesView.vue'),
       },
       {
+        path: 'classrooms',
+        component: () => import('@/views/ClassroomsView.vue'),
+      },
+      {
         path: 'canvas',
         component: () => import('@/views/CanvasView.vue'),
       },

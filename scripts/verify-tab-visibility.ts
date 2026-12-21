@@ -33,7 +33,7 @@ check(
   TOGGLEABLE_TABS.map((t) => t.id).join(',') === 'schedule,grades,canvas,classrooms,services'
 );
 check('设置不在可开关列表', !TOGGLEABLE_TABS.some((t) => t.path === SETTINGS_TAB_PATH));
-check('空教室无路由（弹窗）', TOGGLEABLE_TABS.find((t) => t.id === 'classrooms')?.path === null);
+check('空教室是路由页', TOGGLEABLE_TABS.find((t) => t.id === 'classrooms')?.path === '/tabs/classrooms');
 
 /* ---------- 默认与归一化 ---------- */
 const defaults = defaultTabVisibility();
@@ -104,10 +104,10 @@ check(
   firstVisibleTabPath({ ...defaults, schedule: false }) === '/tabs/grades'
 );
 check(
-  '只剩校园服务落到校园服务',
+  '只剩空教室与校园服务按顺序落到空教室',
   firstVisibleTabPath({
     schedule: false, grades: false, canvas: false, classrooms: true, services: true,
-  }) === '/tabs/services'
+  }) === '/tabs/classrooms'
 );
 check(
   '全部关掉回退设置',
@@ -116,10 +116,10 @@ check(
   }) === SETTINGS_TAB_PATH
 );
 check(
-  '只剩空教室（无路由）回退设置',
+  '只剩空教室落到空教室',
   firstVisibleTabPath({
     schedule: false, grades: false, canvas: false, classrooms: true, services: false,
-  }) === SETTINGS_TAB_PATH
+  }) === '/tabs/classrooms'
 );
 
 /* ---------- 回退路由 ---------- */
@@ -146,13 +146,13 @@ const tabsPage = read('src/views/TabsPage.vue');
 // 回归（2026-12-21 真机）：tab-button 必须是 ion-tab-bar 静态直接子节点。
 // IonTabBar.getTabs 只递归 children>1 的 vnode，<template v-for> 的单子
 // Fragment 内的 tab-button 不会被注入 _getTabState，点击无响应
-// （当时只有静态的设置与普通按钮空教室能点）。
+// （当时只有静态按钮能点）。
 const tabBar = tabsPage.slice(
   tabsPage.indexOf('<ion-tab-bar'),
   tabsPage.indexOf('</ion-tab-bar>')
 );
 check('TabsPage 托盘内无 v-for（防 IonTabBar 注册不到按钮）', !tabBar.includes('v-for'));
-for (const id of ['schedule', 'grades', 'canvas', 'services', 'settings']) {
+for (const id of ['schedule', 'grades', 'canvas', 'classrooms', 'services', 'settings']) {
   check(`TabsPage 静态 tab-button ${id}`, tabBar.includes(`tab="${id}"`));
 }
 check(

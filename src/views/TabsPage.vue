@@ -6,7 +6,7 @@
            按钮必须是 ion-tab-bar 的静态直接子节点：IonTabBar 靠遍历子 vnode
            给 tab-button 注入 _getTabState（getTabs 只递归 children>1 的节点），
            <template v-for> 的单子 Fragment 不会被注册，点击无响应
-           （2026-12-21 真机 bug：只有静态的设置与普通按钮空教室能点）。 -->
+           （2026-12-21 真机 bug：只有静态按钮能点）。 -->
       <ion-tab-bar slot="bottom">
         <ion-tab-button
           v-if="tabVisibility.schedule"
@@ -41,17 +41,16 @@
           <ion-label>Canvas</ion-label>
         </ion-tab-button>
 
-        <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
-        <button
+        <ion-tab-button
           v-if="tabVisibility.classrooms"
-          type="button"
-          class="classrooms-tab-btn"
+          tab="classrooms"
+          href="/tabs/classrooms"
           :style="tabStyle('classrooms')"
-          @click="openClassrooms"
+          @click="handleTabClick"
         >
           <ion-icon :icon="schoolOutline" />
           <ion-label>空教室</ion-label>
-        </button>
+        </ion-tab-button>
 
         <ion-tab-button
           v-if="tabVisibility.services"
@@ -75,12 +74,6 @@
         </ion-tab-button>
       </ion-tab-bar>
     </ion-tabs>
-
-    <!-- 教室使用情况 / 自习室（底部托盘中间入口，任意页可开） -->
-    <empty-classrooms-modal
-      :is-open="showClassroomsModal"
-      @dismiss="showClassroomsModal = false"
-    />
 
     <ion-toast
       :is-open="showSyncToast"
@@ -114,7 +107,6 @@ import {
   gridOutline,
   settingsOutline,
 } from 'ionicons/icons';
-import EmptyClassroomsModal from '@/components/campus/EmptyClassroomsModal.vue';
 import { NativeService } from '@/services/native';
 import { useAuthStore } from '@/stores/auth';
 import { CampusSyncService } from '@/services/campusSync';
@@ -167,12 +159,6 @@ const isAuthenticatingNow = ref(false);
 
 const handleTabClick = () => {
   NativeService.selectionChanged();
-};
-
-const showClassroomsModal = ref(false);
-const openClassrooms = () => {
-  NativeService.selectionChanged();
-  showClassroomsModal.value = true;
 };
 
 // 程序化登录撞上验证码/二次认证时的处理：内嵌沙箱已下线（2026-12-12），
@@ -381,24 +367,3 @@ watch(
 );
 </script>
 
-<style scoped>
-/* 底部托盘中间的空教室按钮：与 ion-tab-button 同宽同排版 */
-.classrooms-tab-btn {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 0;
-  background: transparent;
-  border: none;
-  color: var(--ion-tab-bar-color, var(--ion-color-medium));
-  font-size: 10px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-.classrooms-tab-btn ion-icon {
-  font-size: 24px;
-}
-</style>

@@ -1,13 +1,8 @@
 <template>
-  <ion-modal :is-open="isOpen" @didDismiss="handleDismiss" class="classrooms-modal">
+  <ion-page>
     <ion-header>
       <ion-toolbar color="primary">
-        <ion-buttons slot="start">
-          <ion-button @click="handleDismiss">
-            <ion-icon slot="icon-only" :icon="closeOutline"></ion-icon>
-          </ion-button>
-        </ion-buttons>
-        <ion-title>教室使用情况 / 自习室</ion-title>
+<ion-title>空教室</ion-title>
         <ion-buttons slot="end">
           <ion-button @click="handleRefresh" :disabled="campusStore.isLoadingClassrooms">
             <ion-icon slot="icon-only" :icon="refreshOutline"></ion-icon>
@@ -211,13 +206,14 @@
         </ion-card>
       </ion-list>
     </ion-content>
-  </ion-modal>
+  </ion-page>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import {
-  IonModal,
+  IonPage,
+  onIonViewWillEnter,
   IonHeader,
   IonToolbar,
   IonTitle,
@@ -238,7 +234,6 @@ import {
 import {
   chevronDownOutline,
   chevronUpOutline,
-  closeOutline,
   refreshOutline,
   schoolOutline,
 } from 'ionicons/icons';
@@ -253,14 +248,6 @@ import {
   toggleFavoriteBuilding,
   sortFavoritesFirst,
 } from '@/services/favorites';
-
-const props = defineProps<{
-  isOpen: boolean;
-}>();
-
-const emit = defineEmits<{
-  (e: 'dismiss'): void;
-}>();
 
 const campusStore = useCampusServiceStore();
 const scheduleStore = useScheduleStore();
@@ -335,31 +322,22 @@ const sectionBandLabel = (room: EmptyClassroom): string => {
   return `占用节次 ${occupied.length ? occupied.join('、') : '无'}；空闲节次 ${free.length ? free.join('、') : '无'}`;
 };
 
-// 打开即按当前教学周 + 今天查询（termStartDate 推算，学期外钳制到首/末周），可再改选。
-watch(
-  () => props.isOpen,
-  async (open) => {
-    if (!open) return;
-    const week = Math.min(
-      Math.max(currentWeekNumber(scheduleStore.termStartDate, new Date()), 1),
-      scheduleStore.totalWeeks
-    );
-    campusStore.setWeekFilter(week);
-    // 星期默认今天（周日=7），仍可改选
-    const today = new Date().getDay();
-    campusStore.setWeekdayFilter(today === 0 ? 7 : today);
-    await campusStore.loadClassrooms(true, week);
-  },
-  { immediate: true }
-);
+// 进入页面即按当前教学周 + 今天查询（termStartDate 推算，学期外钳制到首/末周），可再改选。
+onIonViewWillEnter(async () => {
+  const week = Math.min(
+    Math.max(currentWeekNumber(scheduleStore.termStartDate, new Date()), 1),
+    scheduleStore.totalWeeks
+  );
+  campusStore.setWeekFilter(week);
+  // 星期默认今天（周日=7），仍可改选
+  const today = new Date().getDay();
+  campusStore.setWeekdayFilter(today === 0 ? 7 : today);
+  await campusStore.loadClassrooms(true, week);
+});
 
 const formatWeekdays = (days: number[]): string => {
   const names = ['', '一', '二', '三', '四', '五', '六', '日'];
   return days.map((d) => names[d] || String(d)).join('、');
-};
-
-const handleDismiss = () => {
-  emit('dismiss');
 };
 
 const handleRefresh = async () => {

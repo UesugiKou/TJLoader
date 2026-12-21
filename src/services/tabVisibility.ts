@@ -13,15 +13,15 @@ export type ToggleableTabId = 'schedule' | 'grades' | 'canvas' | 'classrooms' | 
 export interface TabDefinition {
   id: ToggleableTabId;
   label: string;
-  /** 路由页路径；空教室是弹窗动作，无路由。 */
-  path: string | null;
+  /** 路由页路径。 */
+  path: string;
 }
 
 export const TOGGLEABLE_TABS: TabDefinition[] = [
   { id: 'schedule', label: '课表', path: '/tabs/schedule' },
   { id: 'grades', label: '成绩', path: '/tabs/grades' },
   { id: 'canvas', label: 'Canvas', path: '/tabs/canvas' },
-  { id: 'classrooms', label: '空教室', path: null },
+  { id: 'classrooms', label: '空教室', path: '/tabs/classrooms' },
   { id: 'services', label: '校园服务', path: '/tabs/services' },
 ];
 

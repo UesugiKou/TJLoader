@@ -94,7 +94,7 @@ const gradesStore = read('src/stores/grades.ts');
 check('成绩写入前比对通知', gradesStore.includes('notifyGradeChanges'));
 const update = read('src/services/updateCheck.ts');
 check('更新检查按偏好渠道', update.includes('getUpdateChannelPref()'));
-const classrooms = read('src/components/campus/EmptyClassroomsModal.vue');
+const classrooms = read('src/views/ClassroomsView.vue');
 check('空教室收藏接线', classrooms.includes('toggleFavoriteBuilding'));
 const library = read('src/components/campus/LibrarySpaceModal.vue');
 check('图书馆置顶接线', library.includes('togglePinnedLibraryArea'));
