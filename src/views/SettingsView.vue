@@ -191,6 +191,18 @@
           <ion-item lines="none" button detail @click="router.push('/tabs/services')">
             <ion-label>校园服务</ion-label>
           </ion-item>
+          <ion-item lines="none">
+            <ion-label class="ion-text-wrap">
+              包子曰关注提示
+              <p>班车页关注「包子曰」公众号提示，可重新开启</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="baoziHintEnabled"
+              @ionChange="onBaoziHintToggle($event)"
+              aria-label="包子曰关注提示"
+            ></ion-toggle>
+          </ion-item>
         </ion-card-content>
       </ion-card>
 
@@ -432,6 +444,7 @@ import {
 } from 'ionicons/icons';
 import { useAuthStore } from '@/stores/auth';
 import { CredentialsService } from '@/services/credentials';
+import { StorageService } from '@/services/storage';
 import { isDebugBuild } from '@/config/buildConfig';
 import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
 import {
@@ -646,6 +659,13 @@ const useDedicatedCalendar = ref(false);
 const courseCalendarTitle = ref('TJLoader 课表');
 const examCalendarTitle = ref('TJLoader 考试');
 const cacheOverview = ref<CacheOverviewItem[]>([]);
+const baoziHintEnabled = ref(true);
+const onBaoziHintToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  baoziHintEnabled.value = enabled;
+  await StorageService.set('shuttle_qr_hint_dismissed', !enabled);
+  showSettingsToast(enabled ? '包子曰关注提示已重新开启' : '包子曰关注提示已关闭');
+};
 const showToast = ref(false);
 const toastMessage = ref('');
 const showSettingsToast = (message: string) => {
@@ -789,9 +809,10 @@ const onTabMove = async (id: ToggleableTabId, direction: -1 | 1) => {
   await moveTab(id, direction);
 };
 
-onIonViewWillEnter(() => {
+onIonViewWillEnter(async () => {
   // 导出弹窗里改过开关/日历名后回来，重新读取保持两处一致。
   void loadSettingsPrefs();
+  baoziHintEnabled.value = (await StorageService.get<boolean>('shuttle_qr_hint_dismissed')) !== true;
 });
 
 onMounted(async () => {

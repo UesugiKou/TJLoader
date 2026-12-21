@@ -27,20 +27,22 @@
         </ion-card-content>
       </ion-card>
 
-      <p class="hint">数据 {{ SHUTTLE_DATA_VERSION }}，寒暑假另行安排，以学校通知为准。展开线路点班次可置顶到课表页（倒计时 + 提前 10 分钟提醒）。</p>
 
-      <ion-card v-if="pinned" class="qr-card">
+      <ion-card v-if="pinnedList.length" class="qr-card">
         <ion-card-content>
-          <div class="pinned-row">
+          <div v-for="p in pinnedList" :key="p.lineId + p.directionLabel + p.date + p.time" class="pinned-row">
             <div class="pinned-main">
-              <p><strong>已置顶：{{ pinned.time }} {{ pinned.lineName }}</strong></p>
-              <p>{{ pinned.directionLabel }} · {{ pinned.from }}，在课表页顶部显示。</p>
+              <p><strong>已置顶：{{ p.time }} {{ p.lineName }}</strong></p>
+              <p>{{ p.directionLabel }} · {{ p.from }}，已同步到课表日程。</p>
             </div>
-            <ion-button size="small" fill="clear" @click="unpin">取消置顶</ion-button>
+            <ion-button size="small" fill="clear" @click="unpin(p)">取消置顶</ion-button>
           </div>
         </ion-card-content>
       </ion-card>
 
+      <template v-for="group in groups" :key="group">
+        <ion-list-header><ion-label>{{ group }}</ion-label></ion-list-header>
+        <template v-if="group === '教师班车' && teacherExpanded">
       <!-- 班车预约小程序码（与上方公众号二维码分开） -->
       <ion-card class="qr-card">
         <ion-card-content>
@@ -55,10 +57,10 @@
         </ion-card-content>
       </ion-card>
 
-      <template v-for="group in groups" :key="group">
-        <ion-list-header><ion-label>{{ group }}</ion-label></ion-list-header>
-        <ion-list :inset="true">
-          <template v-for="line in SHUTTLE_LINES.filter((l) => l.group === group)" :key="line.id">
+        </template>
+        <template v-for="line in SHUTTLE_LINES.filter((l) => l.group === group)" :key="line.id">
+          <ion-card class="line-card">
+            <ion-list>
             <ion-item button :detail="false" @click="toggleLine(line.id)">
               <ion-label class="ion-text-wrap">
                 <h3>{{ line.name }}</h3>
@@ -71,9 +73,9 @@
                   <template v-else>今日无班次</template>
                 </p>
               </ion-label>
-              <ion-icon slot="end" :icon="expandedId === line.id ? chevronUpOutline : chevronDownOutline"></ion-icon>
+              <ion-icon slot="end" :icon="expandedIds.has(line.id) ? chevronUpOutline : chevronDownOutline"></ion-icon>
             </ion-item>
-            <ion-item v-if="expandedId === line.id" lines="none">
+            <ion-item v-if="expandedIds.has(line.id)" lines="none" class="line-detail">
               <ion-label class="ion-text-wrap">
                 <p class="note">{{ line.note }}</p>
                 <template v-for="dir in line.directions" :key="dir.label">
@@ -92,15 +94,17 @@
                       :disabled="isPast(t)"
                       @click="pinTime(line, dir, t)"
                     >
-                      {{ t }}{{ isPinned(line.id, dir.label, t) ? ' · 已置顶' : '' }}
+                      {{ t }}<span v-if="dir.timeTags?.[t]" class="chip-tag">{{ dir.timeTags[t] }}</span>{{ isPinned(line.id, dir.label, t) ? ' · 已置顶' : '' }}
                     </button>
                   </div>
                 </template>
               </ion-label>
             </ion-item>
-          </template>
-        </ion-list>
+            </ion-list>
+          </ion-card>
+        </template>
       </template>
+      <p class="hint">数据 {{ SHUTTLE_DATA_VERSION }}，寒暑假另行安排，以学校通知为准。展开线路点班次可置顶到课表页（倒计时 + 提前 10 分钟提醒）。</p>
       <ion-toast
         :is-open="showToast"
         :message="toastMessage"
@@ -136,7 +140,7 @@ import {
   SHUTTLE_DATA_VERSION,
   nextBus,
   todayTimes,
-  loadPinnedShuttle,
+  loadPinnedShuttles,
   pinShuttle,
   clearPinnedShuttle,
   type PinnedShuttle,
@@ -158,13 +162,16 @@ const QR_HINT_KEY = 'shuttle_qr_hint_dismissed';
 const ARTICLE_URL = 'https://mp.weixin.qq.com/s/DmQemIbf995hr13fmhIlnQ';
 
 const now = ref(new Date());
-const expandedId = ref('');
+const expandedIds = ref<Set<string>>(new Set());
 const qrHintDismissed = ref(true);
 const showToast = ref(false);
-const pinned = ref<PinnedShuttle | null>(null);
+const pinnedList = ref<PinnedShuttle[]>([]);
 const toastMessage = ref('');
 
 const groups = computed(() => Array.from(new Set(SHUTTLE_LINES.map((l) => l.group))));
+const teacherExpanded = computed(() =>
+  SHUTTLE_LINES.filter((l) => l.group === '教师班车').some((l) => expandedIds.value.has(l.id))
+);
 
 function isPast(time: string): boolean {
   const [h, m] = time.split(':').map(Number);
@@ -172,15 +179,21 @@ function isPast(time: string): boolean {
 }
 
 function isPinned(lineId: string, directionLabel: string, time: string): boolean {
-  return (
-    pinned.value?.lineId === lineId &&
-    pinned.value?.directionLabel === directionLabel &&
-    pinned.value?.time === time
+  return pinnedList.value.some(
+    (p) => p.lineId === lineId && p.directionLabel === directionLabel && p.time === time
   );
 }
 
 /** 选班置顶到课表：持久化 + 提前 10 分钟提醒，到时课表页自动取消。 */
 async function pinTime(line: ShuttleLine, dir: ShuttleDirection, time: string) {
+  // 点击已置顶班次解除置顶（同步取消提醒与课表页置顶卡）
+  if (isPinned(line.id, dir.label, time)) {
+    const existing = pinnedList.value.find(
+      (p) => p.lineId === line.id && p.directionLabel === dir.label && p.time === time
+    );
+    await unpin(existing);
+    return;
+  }
   const [h, m] = time.split(':').map(Number);
   const d = now.value;
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -193,21 +206,24 @@ async function pinTime(line: ShuttleLine, dir: ShuttleDirection, time: string) {
     minutes: h * 60 + m,
     date,
   };
-  pinned.value = pin;
   await pinShuttle(pin);
+  pinnedList.value = await loadPinnedShuttles();
   toastMessage.value = `已置顶 ${time} ${line.name} 到课表页`;
   showToast.value = true;
 }
 
-async function unpin() {
-  pinned.value = null;
-  await clearPinnedShuttle();
+async function unpin(pin?: PinnedShuttle) {
+  await clearPinnedShuttle(pin);
+  pinnedList.value = await loadPinnedShuttles();
   toastMessage.value = '已取消置顶';
   showToast.value = true;
 }
 
 function toggleLine(id: string) {
-  expandedId.value = expandedId.value === id ? '' : id;
+  const next = new Set(expandedIds.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  expandedIds.value = next;
 }
 
 async function openArticle() {
@@ -261,12 +277,34 @@ watch(
     if (!open) return;
     now.value = new Date();
     qrHintDismissed.value = (await StorageService.get<boolean>(QR_HINT_KEY)) === true;
-    pinned.value = await loadPinnedShuttle();
+    pinnedList.value = await loadPinnedShuttles();
   },
 );
 </script>
 
 <style scoped>
+ion-list-header {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 10px;
+}
+ion-list[inset] {
+  margin-top: 4px;
+  margin-bottom: 10px;
+}
+.line-detail .note {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 4px 0 8px;
+}
+.chip-tag {
+  font-size: 11px;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--tj-primary-soft-bg);
+  color: var(--tj-primary-soft-text);
+}
 .hint {
   font-size: 13px;
   color: var(--tj-text-secondary);
@@ -274,14 +312,22 @@ watch(
 .qr-card {
   margin: 0 0 12px;
 }
+.line-card {
+  margin: 0 0 10px;
+}
+.line-card ion-list {
+  padding: 0;
+}
 .qr-row {
   display: flex;
   gap: 12px;
   align-items: center;
 }
 .qr-img {
-  width: 96px;
-  height: 96px;
+  width: 104px;
+  height: 104px;
+  object-fit: contain;
+  background: #fff;
   border-radius: 8px;
   flex-shrink: 0;
 }

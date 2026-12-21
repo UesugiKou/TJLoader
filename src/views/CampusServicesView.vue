@@ -10,75 +10,27 @@
         <ion-title>校园服务</ion-title>
       </ion-toolbar>
 
-      <!-- 原底部托盘第三项（服务目录）与第四项（校园服务）合并为一页 -->
-      <ion-toolbar>
-        <ion-segment :value="section" @ionChange="handleSectionChange">
-          <ion-segment-button value="links">
-            <ion-label>关键网址</ion-label>
-          </ion-segment-button>
-          <ion-segment-button value="catalog">
-            <ion-label>服务目录 ({{ totalCount }})</ion-label>
-          </ion-segment-button>
-        </ion-segment>
-      </ion-toolbar>
-
-      <template v-if="section === 'catalog'">
-        <!-- 来源系统切换 -->
-        <ion-toolbar>
-          <ion-segment :value="selectedSystem" @ionChange="handleSystemChange">
-            <ion-segment-button value="all">
-              <ion-label>全部 ({{ totalCount }})</ion-label>
-            </ion-segment-button>
-            <ion-segment-button value="1-system">
-              <ion-label>1-system ({{ systemStats['1-system'] }})</ion-label>
-            </ion-segment-button>
-            <ion-segment-button value="one-stop">
-              <ion-label>一网通办 ({{ systemStats['one-stop'] }})</ion-label>
-            </ion-segment-button>
-          </ion-segment>
-        </ion-toolbar>
-
-        <!-- 关键词检索 -->
-        <ion-toolbar class="search-toolbar">
-          <ion-searchbar
-            v-model="searchQuery"
-            placeholder="搜索功能、分类或关键词"
-            :debounce="120"
-            animated
-            show-clear-button="focus"
-          ></ion-searchbar>
-        </ion-toolbar>
-
-        <!-- 分类筛选入口：点击在列表上方展开筛选区 -->
-        <div class="filter-entry-bar">
-          <ion-button size="small" fill="outline" @click="showFilterPanel = !showFilterPanel">
-            <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
-            筛选{{ selectedCategories.length > 0 ? `（${selectedCategories.length}）` : '' }}
-          </ion-button>
-          <ion-chip
-            v-for="name in selectedCategories"
-            :key="name"
-            color="primary"
-            @click="toggleCategory(name)"
-          >
-            {{ name }}
-            <ion-icon :icon="closeOutline"></ion-icon>
-          </ion-chip>
-          <ion-button
-            v-if="selectedCategories.length > 0"
-            size="small"
-            fill="clear"
-            @click="clearCategories"
-          >
-            清除
-          </ion-button>
-        </div>
-      </template>
     </ion-header>
 
     <ion-content :fullscreen="true">
-      <!-- 关键网址导航（点击在外部浏览器打开） -->
-      <template v-if="section === 'links'">
+      <!-- 校历卡片置顶 -->
+        <ion-list :inset="true" v-if="calendarItems.length">
+          <ion-item lines="none">
+            <ion-label class="service-label">
+              <h2 class="service-name">校历</h2>
+              <p class="service-desc" v-for="item in calendarItems.slice(0, 3)" :key="item.date + item.label">
+                {{ item.label }} {{ item.date }} · {{ item.daysLeft === 0 ? '今天' : `还有 ${item.daysLeft} 天` }}
+              </p>
+              <p class="service-domain">2026-2027 学年校历，以学校通知为准</p>
+            </ion-label>
+          </ion-item>
+        </ion-list>
+
+      <ion-list-header class="fold-header" @click="showInApp = !showInApp">
+        <ion-label>应用内功能</ion-label>
+        <ion-icon :icon="showInApp ? chevronUpOutline : chevronDownOutline"></ion-icon>
+      </ion-list-header>
+      <template v-if="showInApp">
         <!-- 图书馆空间预约：应用内原生预约 -->
         <ion-list :inset="true">
           <ion-item button :detail="true" class="service-item" @click="showLibrarySpace = true">
@@ -93,7 +45,7 @@
             <ion-icon :icon="schoolOutline" slot="start" color="primary"></ion-icon>
             <ion-label class="service-label">
               <h2 class="service-name">教务查询</h2>
-              <p class="service-desc">选课追踪、全校课表、培养方案、劳动学时、专业排名</p>
+              <p class="service-desc">选课追踪、培养方案、劳动学时、专业排名</p>
             </ion-label>
             <ion-badge color="primary">应用内查询</ion-badge>
           </ion-item>
@@ -107,23 +59,12 @@
           </ion-item>
         </ion-list>
 
-        <ion-list :inset="true" v-if="calendarItems.length">
-          <ion-item lines="none">
-            <ion-label class="service-label">
-              <h2 class="service-name">校历</h2>
-              <p class="service-desc" v-for="item in calendarItems.slice(0, 3)" :key="item.date + item.label">
-                {{ item.label }} {{ item.date }} · {{ item.daysLeft === 0 ? '今天' : `还有 ${item.daysLeft} 天` }}
-              </p>
-              <p class="service-domain">2026-2027 学年校历，以学校通知为准</p>
-            </ion-label>
-          </ion-item>
-        </ion-list>
-
-        <ion-list-header>
-          <ion-label>关键网址</ion-label>
-          <ion-note class="section-note">外部浏览器打开</ion-note>
-        </ion-list-header>
-
+      </template>
+      <ion-list-header class="fold-header" @click="showLinks = !showLinks">
+        <ion-label>网址导航 <ion-note class="section-note">外部浏览器打开</ion-note></ion-label>
+        <ion-icon :icon="showLinks ? chevronUpOutline : chevronDownOutline"></ion-icon>
+      </ion-list-header>
+      <template v-if="showLinks">
         <ion-list :inset="true">
           <ion-item
             v-for="link in CAMPUS_KEY_LINKS"
@@ -147,9 +88,27 @@
           </ion-item>
         </ion-list>
       </template>
-
-      <!-- 校内服务全量目录 -->
-      <template v-else>
+      <ion-list-header class="fold-header" @click="showCatalog = !showCatalog">
+        <ion-label>服务导航 ({{ totalCount }})</ion-label>
+        <ion-icon :icon="showCatalog ? chevronUpOutline : chevronDownOutline"></ion-icon>
+      </ion-list-header>
+      <template v-if="showCatalog">
+        <ion-segment :value="selectedSystem" @ionChange="handleSystemChange" class="catalog-segment">
+          <ion-segment-button value="all"><ion-label>全部 ({{ totalCount }})</ion-label></ion-segment-button>
+          <ion-segment-button value="1-system"><ion-label>1-system ({{ systemStats['1-system'] }})</ion-label></ion-segment-button>
+          <ion-segment-button value="one-stop"><ion-label>一网通办 ({{ systemStats['one-stop'] }})</ion-label></ion-segment-button>
+        </ion-segment>
+        <ion-searchbar v-model="searchQuery" placeholder="搜索功能、分类或关键词" :debounce="120" animated show-clear-button="focus"></ion-searchbar>
+        <div class="filter-entry-bar">
+          <ion-button size="small" fill="outline" @click="showFilterPanel = !showFilterPanel">
+            <ion-icon slot="start" :icon="funnelOutline"></ion-icon>
+            筛选{{ selectedCategories.length > 0 ? `（${selectedCategories.length}）` : '' }}
+          </ion-button>
+          <ion-chip v-for="name in selectedCategories" :key="name" color="primary" @click="toggleCategory(name)">
+            {{ name }}<ion-icon :icon="closeOutline"></ion-icon>
+          </ion-chip>
+          <ion-button v-if="selectedCategories.length > 0" size="small" fill="clear" @click="clearCategories">清除</ion-button>
+        </div>
         <!-- 分类筛选区：页面内展开，点选后列表实时更新 -->
         <div v-if="showFilterPanel" class="filter-panel">
           <div class="filter-chips-row">
@@ -242,8 +201,7 @@
             重置筛选
           </ion-button>
         </div>
-      </template>
-
+            </template>
       <library-space-modal
         :is-open="showLibrarySpace"
         @dismiss="showLibrarySpace = false"
@@ -304,6 +262,8 @@ import {
   funnelOutline,
   closeOutline,
   busOutline,
+  chevronDownOutline,
+  chevronUpOutline,
 } from 'ionicons/icons';
 import { NativeService, ImpactStyle } from '@/services/native';
 import { openExternalUrl } from '@/services/externalBrowser';
@@ -331,15 +291,9 @@ const showLibrarySpace = ref(false);
 const showAcademic = ref(false);
 const showShuttle = ref(false);
 const calendarItems = computed(() => upcomingCalendarEvents());
-const section = ref<'links' | 'catalog'>(
-  route.query.section === 'catalog' || isGuestRoute.value ? 'catalog' : 'links'
-);
-const handleSectionChange = (event: CustomEvent) => {
-  const next = event.detail.value as 'links' | 'catalog';
-  if (!next) return;
-  section.value = next;
-  NativeService.selectionChanged();
-};
+const showInApp = ref(true);
+const showLinks = ref(false);
+const showCatalog = ref(route.query.section === 'catalog' || isGuestRoute.value);
 
 // ---------- 关键网址 ----------
 const LINK_ICONS: Record<string, { icon: string; color: string }> = {
@@ -505,6 +459,19 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 </script>
 
 <style scoped>
+.fold-header {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+.fold-header ion-icon {
+  margin-right: 16px;
+  color: var(--tj-text-muted);
+}
+.catalog-segment {
+  margin: 4px 16px 0;
+}
 .section-note {
   font-size: 12px;
   color: var(--tj-text-muted);

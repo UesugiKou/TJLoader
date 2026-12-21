@@ -313,3 +313,34 @@ export function detectTermMismatch(
   }
   return false;
 }
+
+/**
+ * 学期行展示标签（纯函数）：选项归一化名优先；选项缺失/标签为空/cal- 键时
+ * 按学期起始日推导学年学期（9 月开学=第1学期，2 月开学=第2学期），
+ * 保证学期行左侧永远有明确文字（2026-12-21 真机学期名空白）。
+ */
+export function resolveSelectedTermLabel(
+  option: ScheduleTermOption | undefined,
+  termStartDate?: string | null
+): string {
+  if (option) {
+    const normalized = normalizeTermName(option.term) ?? normalizeTermName(option.label);
+    if (normalized) {
+      const [y1, y2, n] = normalized.split('-');
+      return `${y1}-${y2} 第${n}学期`;
+    }
+    const label = (option.label ?? '').trim();
+    if (label && !label.startsWith('cal-')) return label;
+  }
+  if (termStartDate) {
+    const d = new Date(termStartDate);
+    if (!Number.isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = d.getMonth() + 1;
+      if (m >= 8) return `${y}-${y + 1} 第1学期`;
+      if (m <= 3) return `${y - 1}-${y} 第2学期`;
+      return `${y - 1}-${y} 第3学期`;
+    }
+  }
+  return '选择学期';
+}

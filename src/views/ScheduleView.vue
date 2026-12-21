@@ -43,6 +43,9 @@
         </ion-segment>
       </ion-toolbar>
 
+    </ion-header>
+
+    <ion-content :fullscreen="true">
       <!-- 学期切换行（紧凑一行）：左学期名 + 当前徽标，右缓存小字 + 下拉箭头，整行可点 -->
       <div
         v-if="termOptions.length > 0"
@@ -64,9 +67,6 @@
           :updated-at="activeSegment === 'schedule' ? scheduleStore.lastUpdatedAt : campusStore.examsLastUpdatedAt"
         />
       </div>
-    </ion-header>
-
-    <ion-content :fullscreen="true">
       <!-- 下拉刷新 -->
       <ion-refresher slot="fixed" @ionRefresh="handlePullRefresh($event)">
         <ion-refresher-content pulling-text="下拉刷新数据..." refreshing-spinner="circles"></ion-refresher-content>
@@ -94,6 +94,7 @@
 
         <!-- 班车班次在独立班车页浏览/选班置顶，课表页只留置顶卡片 -->
         <div class="overlay-bar">
+          <ion-button size="small" fill="outline" @click="showShuttle = true">查看班车</ion-button>
           <ion-button size="small" fill="outline" @click="openEventEditor(null)">添加日程</ion-button>
         </div>
 
@@ -825,6 +826,7 @@
         @didDismiss="showToast = false"
       ></ion-toast>
     </ion-content>
+  <shuttle-modal :is-open="showShuttle" @dismiss="onShuttleDismiss" />
   <custom-event-editor-modal
         :is-open="showEventEditor"
         :event="editingEvent"
@@ -908,7 +910,7 @@ import { NativeService, ImpactStyle, NotificationType } from '@/services/native'
 import { generateScheduleIcs, generateExamIcs, downloadOrShareIcs, TONGJI_SECTION_TIMES } from '@/utils/calendar';
 import { exportTimetablePng, exportCombinedTimetablePng } from '@/utils/timetableImage';
 import { formatTermLabel } from '@/utils/gradeDisplay';
-import { formatTermShortLabel } from '@/utils/termOptions';
+import { formatTermShortLabel, resolveSelectedTermLabel } from '@/utils/termOptions';
 import {
   CalendarSyncService,
   groupCoursesForImport,
@@ -919,6 +921,7 @@ import ViewStatePanel from '@/components/common/ViewStatePanel.vue';
 import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
 import NextClassCard from '@/components/schedule/NextClassCard.vue';
 import CustomEventEditorModal from '@/components/schedule/CustomEventEditorModal.vue';
+import ShuttleModal from '@/components/campus/ShuttleModal.vue';
 import {
   loadCustomEvents,
   saveCustomEvents,
@@ -999,7 +1002,7 @@ const selectedTermOption = computed(() =>
   termOptions.value.find((o) => o.term === currentSelectedTerm.value)
 );
 const selectedTermLabel = computed(() =>
-  selectedTermOption.value ? formatTermShortLabel(selectedTermOption.value) : '选择学期'
+  resolveSelectedTermLabel(selectedTermOption.value, scheduleStore.termStartDate)
 );
 const selectedTermIsCurrent = computed(() => selectedTermOption.value?.isCurrent === true);
 
@@ -1366,6 +1369,12 @@ const customEvents = ref<CustomScheduleEvent[]>([]);
 const showEventEditor = ref(false);
 const editingEvent = ref<CustomScheduleEvent | null>(null);
 const pinnedShuttle = ref<PinnedShuttle | null>(null);
+const showShuttle = ref(false);
+async function onShuttleDismiss() {
+  showShuttle.value = false;
+  pinnedShuttle.value = await loadPinnedShuttle();
+  customEvents.value = await loadCustomEvents();
+}
 
 const weekRange = computed(() => {
   const termStart = parseDateKey(scheduleStore.termStartDate.slice(0, 10)) ?? new Date();
@@ -1423,8 +1432,10 @@ const deleteCustomEvent = async (id: string) => {
 };
 
 const unpinShuttle = async () => {
-  pinnedShuttle.value = null;
-  await clearPinnedShuttle();
+  const current = pinnedShuttle.value;
+  if (current) await clearPinnedShuttle(current);
+  pinnedShuttle.value = await loadPinnedShuttle();
+  customEvents.value = await loadCustomEvents();
 };
 const pinnedCountdown = computed(() => {
   if (!pinnedShuttle.value) return '';
@@ -1435,8 +1446,8 @@ const pinnedCountdown = computed(() => {
 });
 watch(now, async () => {
   if (pinnedShuttle.value && pinnedDepartureAt(pinnedShuttle.value) <= now.value) {
-    pinnedShuttle.value = null;
-    await clearPinnedShuttle();
+    pinnedShuttle.value = await loadPinnedShuttle();
+    customEvents.value = await loadCustomEvents();
   }
 });
 void (async () => {
@@ -1446,6 +1457,7 @@ void (async () => {
 // 从班车页选班置顶回来时刷新置顶卡片。
 onIonViewWillEnter(async () => {
   pinnedShuttle.value = await loadPinnedShuttle();
+  customEvents.value = await loadCustomEvents();
 });
 
 const changeWeek = async (delta: number) => {
@@ -1757,17 +1769,18 @@ const getUrgencyColor = (level: string): string => {
   padding: 4px 14px;
   border: none;
   border-bottom: 1px solid var(--tj-border-subtle);
-  background: var(--tj-surface-card);
+  background: var(--tj-surface-card, #ffffff);
   font-size: 13px;
   text-align: left;
-  color: var(--tj-text-primary);
+  color: var(--tj-text-primary, #1a1d21);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
 .term-picker-text {
   font-weight: 600;
-  color: var(--tj-text-primary);
+  font-size: 14px;
+  color: var(--tj-text-primary, #1a1d21);
   white-space: nowrap;
 }
 
@@ -2461,7 +2474,7 @@ const getUrgencyColor = (level: string): string => {
   display: flex; align-items: center; gap: 10px;
   padding: 4px 16px; font-size: 14px;
 }
-.overlay-bar ion-button { margin-left: auto; }
+.overlay-bar ion-button:first-child { margin-left: auto; }
 .pinned-row { display: flex; align-items: center; gap: 10px; }
 .pinned-main { flex: 1; }
 .pinned-title { font-weight: 600; }

@@ -1,7 +1,7 @@
 /**
  * 教务只读数据（2026-12-21 接口抓取实测，见 election-api-capture 文档）：
  * 选课追踪（轮次/已选/教学班余量，只读，绝不实现选退课提交）、
- * 全校课表搜索、培养方案进度、劳动学时。
+ * 培养方案进度、劳动学时（全校课表服务层保留，UI 不暴露）。
  * 全部走 1 系统 X-Token 会话（TongjiApiSession），401 重建重试一次。
  */
 import { HttpClient } from './http';
@@ -469,6 +469,26 @@ export function countedLabourTotal(necessary: number, elective: number, theoryDo
   return (theoryDone ? 8 : 0) + Math.min(necessary, 8) + Math.min(elective, 16);
 }
 
+/** 解析 queryFinalResult 分页响应（纯函数）：data.list 中按 studentId 找本人行。
+ * 注意：该接口不带 condition.studentIds 时返回全校分页列表（total 十余万），
+ * 旧实现把分页对象当单行解析，字段全空显示 0（2026-12-21 真机）。 */
+export function parseLabourResult(payload: unknown, uid: string): LabourHours {
+  const data = unwrap(payload) ?? {};
+  const list = Array.isArray(data) ? data : Array.isArray(data.list) ? data.list : [data];
+  const row = list.find((r: any) => String(r?.studentId) === String(uid)) ?? {};
+  const necessary = num(row.necessaryHour);
+  const elective = num(row.electiveHour);
+  const theoryScore = row.theoryScore ?? '';
+  return {
+    theoryScore,
+    necessaryHour: necessary,
+    electiveHour: elective,
+    finalResult: str(row.finalResult),
+    totalRequired: 32,
+    countedTotal: countedLabourTotal(necessary, elective, num(theoryScore) > 0),
+  };
+}
+
 export class LabourService {
   static async fetchLabour(): Promise<LabourHours> {
     await TongjiApiSession.ensureApiSession();
@@ -476,21 +496,9 @@ export class LabourService {
     if (!uid) throw new Error('未获取到用户标识');
     const res = await apiPost(
       '/api/scoremanagementservice/labourPracticeHour/queryFinalResult',
-      { studentId: uid },
+      { condition: { studentIds: [uid] }, pageNum_: 1, pageSize_: 10 },
     );
     if (res.status !== 200) throw new Error(`劳动学时接口异常 (${res.status})`);
-    const data = unwrap(res.data) ?? {};
-    const row = Array.isArray(data) ? (data[0] ?? {}) : data;
-    const necessary = num(row.necessaryHour);
-    const elective = num(row.electiveHour);
-    const theoryScore = row.theoryScore ?? '';
-    return {
-      theoryScore,
-      necessaryHour: necessary,
-      electiveHour: elective,
-      finalResult: str(row.finalResult),
-      totalRequired: 32,
-      countedTotal: countedLabourTotal(necessary, elective, num(theoryScore) > 0),
-    };
+    return parseLabourResult(res.data, uid);
   }
 }

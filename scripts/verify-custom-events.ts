@@ -8,7 +8,7 @@ import {
   buildCustomScheduleEventReminders,
   CUSTOM_EVENT_REMINDER_MAX_COUNT,
 } from '../src/services/customEvents';
-import { departuresForDate, isPinnedExpired, type PinnedShuttle } from '../src/services/shuttle';
+import { departuresForDate, isPinnedExpired, shuttlePinToEvent, shuttlePinEventId, type PinnedShuttle } from '../src/services/shuttle';
 import { CLASS_REMINDER_MAX_COUNT } from '../src/services/reminderService';
 import { DND_REMINDER_MAX_COUNT } from '../src/services/dndReminder';
 import { CANVAS_REMINDER_MAX_COUNT } from '../src/services/canvas';
@@ -90,6 +90,10 @@ const pin: PinnedShuttle = {
 };
 check('置顶未到时不过期', !isPinnedExpired(pin, new Date(2026, 11, 21, 15, 0)));
 check('置顶到时过期自动取消', isPinnedExpired(pin, new Date(2026, 11, 21, 16, 10)));
+const pinEvent = shuttlePinToEvent(pin);
+check('置顶同步日程发车前15分钟', pinEvent.startTime === '15:55' && pinEvent.endTime === '16:10' && pinEvent.mode === 'time' && pinEvent.repeat === 'none');
+check('置顶日程标题含线路方向', pinEvent.title.includes('嘉定 DZ1') && pinEvent.title.includes('学校 → 封浜'));
+check('置顶日程 id 稳定可删', pinEvent.id === shuttlePinEventId(pin) && pinEvent.id.startsWith('shuttle-pin-'));
 
 /* ---------- 接线 ---------- */
 const schedule = readFileSync(resolve('src/views/ScheduleView.vue'), 'utf8');
@@ -100,5 +104,7 @@ check('独立班车页可选班置顶', shuttleModal.includes('pinShuttle') && s
 check('置顶卡片倒计时', schedule.includes('pinnedCountdown'));
 const shuttle = readFileSync(resolve('src/services/shuttle.ts'), 'utf8');
 check('班车服务无叠加开关残留', !shuttle.includes('OVERLAY_KEY'));
+check('多置顶存储', shuttle.includes('shuttle_pinned_departures') && shuttle.includes('loadPinnedShuttles'));
+check('课表页查看班车按钮', schedule.includes('查看班车'));
 
 console.log(`\n自定义日程/班车置顶验证通过：${passed} 条断言`);

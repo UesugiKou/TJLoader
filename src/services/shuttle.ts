@@ -9,6 +9,12 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { StorageService } from './storage';
 import { ReminderService } from './reminderService';
+import {
+  loadCustomEvents,
+  saveCustomEvents,
+  newCustomEvent,
+  type CustomScheduleEvent,
+} from './customEvents';
 
 export type ShuttleDayType = 'weekday' | 'weekend' | 'holiday' | 'daily';
 
@@ -23,6 +29,8 @@ export interface ShuttleDirection {
   label: string;
   from: string;
   schedules: ShuttleSchedule[];
+  /** 特殊班次标识（原表颜色班次改文字标签）：time -> 标签，如 内环/仅周五。 */
+  timeTags?: Record<string, string>;
 }
 
 export interface ShuttleLine {
@@ -148,11 +156,12 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'autocity',
     name: '上海汽车城短驳车',
     group: '轨交 11 号线',
-    note: '免预约免费，直接上车，不允许站立；红色班次（16:00/16:15）仅周五开行。',
+    note: '免预约免费，直接上车，不允许站立；标「仅周五」班次只在周五开行。',
     directions: [
       {
         label: '学校 → 汽车城',
         from: '7 号楼候车点、仰望星空、同心楼',
+        timeTags: { '16:00': '仅周五' },
         schedules: wdWe(
           [
             '6:25', '6:40', '6:55', '7:10', '7:30', '7:50', '8:20', '8:55', '9:30', '10:10',
@@ -169,6 +178,7 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
       {
         label: '汽车城 → 学校',
         from: '曹安公路安谐路（曹安公路南侧 822 路公交车站）',
+        timeTags: { '16:15': '仅周五' },
         schedules: wdWe(
           [
             '6:40', '6:55', '7:10', '7:25', '7:45', '8:05', '8:35', '9:10', '9:45', '10:25',
@@ -283,16 +293,18 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'dingban',
     name: '定班车（嘉定—四平路）',
     group: '四平路校区',
-    note: '免预约，现场排队上车；刷本人一卡通，教职工 2 元、学生 5 元；约 45–75 分钟。蓝色班次仅周六开行（法定假日所在小长假期间不开行）。',
+    note: '免预约，现场排队上车；刷本人一卡通，教职工 2 元、学生 5 元；约 45–75 分钟。标「仅周六」班次只在周六开行（法定假日所在小长假期间不开行）。',
     directions: [
       {
         label: '嘉定 → 四平路',
         from: '广楼（G 楼）南侧',
+        timeTags: { '15:30': '仅周六' },
         schedules: wdWe(['6:30', '12:15', '16:30'], ['6:30', '12:15', '15:30', '17:30']),
       },
       {
         label: '四平路 → 嘉定',
         from: '西南门停车场（西苑食堂南边）',
+        timeTags: { '11:00': '仅周六' },
         schedules: wdWe(['8:45', '14:00', '20:30'], ['11:00']),
       },
     ],
@@ -301,11 +313,12 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'teacher-siping',
     name: '教师班车（嘉定—四平路）',
     group: '教师班车',
-    note: '学生需提前在「同济大学移动门户」微信小程序预约（每天 6:00 起可约次日），预约后请勿失约；无预约临发车时如有座也可排队。刷一卡通，学生 5 元。黑色班次中环直达约 45–75 分钟（8:XX 于 8:00–8:45 坐满发车）；蓝色/红色班次走内环线停靠曹杨八村等，约 65–95 分钟。',
+    note: '学生需提前在「同济大学移动门户」微信小程序预约（每天 6:00 起可约次日），预约后请勿失约；无预约临发车时如有座也可排队。刷一卡通，学生 5 元。未标注班次中环直达约 45–75 分钟（8:00 班次于 8:00–8:45 坐满发车）；标「内环」班次走内环线停靠曹杨八村等，约 65–95 分钟。',
     directions: [
       {
         label: '嘉定 → 四平路',
         from: '复楼（F 楼）南侧',
+        timeTags: { '12:15': '内环', '17:20': '内环' },
         schedules: wdWe(
           ['6:20', '7:00', '8:00', '10:00', '12:15', '14:00', '15:30', '16:30', '17:20', '19:35', '20:25', '21:20'],
           ['16:30'],
@@ -314,6 +327,7 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
       {
         label: '四平路 → 嘉定',
         from: '西南门停车场（西苑食堂南边）',
+        timeTags: { '12:05': '内环', '12:15': '内环' },
         schedules: wdWe(
           ['6:30', '6:45', '7:05', '8:45', '10:00', '12:05', '12:15', '14:00', '15:30', '16:40', '17:30', '19:00'],
           ['7:00'],
@@ -325,16 +339,18 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'teacher-caoyang',
     name: '教师班车（嘉定—曹杨八村）',
     group: '教师班车',
-    note: '需小程序预约，学生 5 元；蓝色出发班次终点站为四平路校区，蓝色返回班次始发站为四平路校区，红色出发班次终点站为四平路校区。',
+    note: '需小程序预约，学生 5 元；标「终点四平路」班次终点站为四平路校区，标「始发四平路」班次始发站为四平路校区。',
     directions: [
       {
         label: '嘉定 → 曹杨八村',
         from: '复楼（F 楼）南侧',
+        timeTags: { '12:15': '终点四平路', '16:30': '终点四平路', '17:20': '终点四平路' },
         schedules: wdWe(['12:15', '16:30', '17:20', '19:35', '20:25', '21:20'], ['7:00', '16:30']),
       },
       {
         label: '曹杨八村 → 嘉定',
         from: '曹杨八村公交站',
+        timeTags: { '12:45': '始发四平路', '16:30': '始发四平路' },
         schedules: wdWe(['7:10', '12:45', '16:30'], ['7:25']),
       },
     ],
@@ -343,11 +359,12 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'teacher-huxi',
     name: '教师班车（嘉定—沪西校区）',
     group: '教师班车',
-    note: '需小程序预约，学生 5 元；双休日停运。蓝色出发班次终点站为三门路同济北苑，蓝色返回班次始发站为三门路同济北苑。',
+    note: '需小程序预约，学生 5 元；双休日停运。标「终点三门路」班次终点站为三门路同济北苑，标「始发三门路」班次始发站为三门路同济北苑。',
     directions: [
       {
         label: '嘉定 → 沪西',
         from: '仰望星空（12:15 为复楼南侧）',
+        timeTags: { '16:30': '终点三门路' },
         schedules: [
           { dayType: 'weekday', times: ['12:15', '16:30', '17:20'] },
           { dayType: 'holiday', times: ['16:30'] },
@@ -356,6 +373,7 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
       {
         label: '沪西 → 嘉定',
         from: '沪西校区校门内大屏幕',
+        timeTags: { '16:30': '始发三门路' },
         schedules: [
           { dayType: 'weekday', times: ['6:50', '12:45', '16:30'] },
           { dayType: 'holiday', times: ['7:25'] },
@@ -367,11 +385,12 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
     id: 'teacher-sanmen',
     name: '教师班车（嘉定—三门路同济北苑）',
     group: '教师班车',
-    note: '需小程序预约，学生 5 元；双休日停运。红色班次终点站为四平路校区，停靠曹杨八村、曹杨路兰溪路。',
+    note: '需小程序预约，学生 5 元；双休日停运。标「终点四平路」班次终点站为四平路校区，停靠曹杨八村、曹杨路兰溪路。',
     directions: [
       {
         label: '嘉定 → 三门路',
         from: '仰望星空（17:20 为复楼南侧）',
+        timeTags: { '17:20': '终点四平路' },
         schedules: [
           { dayType: 'weekday', times: ['17:20'] },
           { dayType: 'holiday', times: ['16:30'] },
@@ -394,17 +413,30 @@ export function isWeekendDay(date: Date): boolean {
   return d === 0 || d === 6;
 }
 
+/** 当天班次合并（多 schedule 合并去重排序；标「仅周五/仅周六」班次按星期过滤）。 */
 function scheduleForDay(direction: ShuttleDirection, date: Date): ShuttleSchedule | null {
   const weekdayNum = date.getDay() === 0 ? 7 : date.getDay();
   const weekend = isWeekendDay(date);
+  const times = new Set<string>();
+  let matched = false;
   for (const s of direction.schedules) {
     if (s.weekdays && !s.weekdays.includes(weekdayNum)) continue;
-    if (s.dayType === 'daily') return s;
-    if (s.dayType === 'weekday' && !weekend) return s;
-    if (s.dayType === 'weekend' && weekend) return s;
+    const dayMatch =
+      s.dayType === 'daily' ||
+      (s.dayType === 'weekday' && !weekend) ||
+      (s.dayType === 'weekend' && weekend);
     // holiday 班次无法从日期推断法定节假日，默认不选，界面单独标注
+    if (!dayMatch) continue;
+    matched = true;
+    for (const t of s.times) {
+      const tag = direction.timeTags?.[t];
+      if (tag === '仅周五' && weekdayNum !== 5) continue;
+      if (tag === '仅周六' && weekdayNum !== 6) continue;
+      times.add(t);
+    }
   }
-  return null;
+  if (!matched) return null;
+  return { dayType: 'daily', times: Array.from(times).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) };
 }
 
 export interface NextBus {
@@ -485,7 +517,7 @@ export interface PinnedShuttle extends ShuttleDeparture {
 }
 
 const PIN_KEY = 'shuttle_pinned_departure';
-const PIN_NOTIFICATION_ID = 987654321;
+const PINS_KEY = 'shuttle_pinned_departures';
 
 export function pinnedDepartureAt(pin: PinnedShuttle): Date {
   const [y, mo, d] = pin.date.split('-').map(Number);
@@ -497,23 +529,62 @@ export function isPinnedExpired(pin: PinnedShuttle, now: Date = new Date()): boo
   return pinnedDepartureAt(pin).getTime() <= now.getTime();
 }
 
-export async function loadPinnedShuttle(): Promise<PinnedShuttle | null> {
-  const pin = await StorageService.get<PinnedShuttle>(PIN_KEY);
-  if (!pin || !pin.date || !pin.time) return null;
-  if (isPinnedExpired(pin)) {
-    await clearPinnedShuttle();
-    return null;
-  }
-  return pin;
+function pinIdentity(pin: PinnedShuttle): string {
+  return `${pin.lineId}|${pin.directionLabel}|${pin.date}|${pin.time}`;
 }
 
-/** 置顶一班：持久化 + 提前 10 分钟本地提醒（已过提醒点则到时提醒）。 */
-export async function pinShuttle(pin: PinnedShuttle): Promise<void> {
-  await StorageService.set(PIN_KEY, pin);
+/** 置顶同步的自定义日程 id（取消置顶时按此删除）。 */
+export function shuttlePinEventId(pin: PinnedShuttle): string {
+  return `shuttle-pin-${pinIdentity(pin).replace(/[^a-zA-Z0-9]+/g, '-')}`;
+}
+
+function fmtMinutes(mins: number): string {
+  const m = ((mins % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** 置顶班次 → 自定义日程（发车前 15 分钟开始、发车截止，纯函数）。 */
+export function shuttlePinToEvent(pin: PinnedShuttle): CustomScheduleEvent {
+  return newCustomEvent({
+    id: shuttlePinEventId(pin),
+    title: `班车 ${pin.lineName} ${pin.directionLabel}`,
+    location: pin.from,
+    note: '班车置顶日程，取消置顶时删除',
+    mode: 'time',
+    startTime: fmtMinutes(pin.minutes - 15),
+    endTime: pin.time,
+    repeat: 'none',
+    startDate: pin.date,
+    endDate: pin.date,
+    remindMinutes: null,
+  });
+}
+
+function pinNotificationId(pin: PinnedShuttle): number {
+  const key = `shuttle|${pinIdentity(pin)}`;
+  let hash = 5381;
+  for (let i = 0; i < key.length; i++) hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
+  return ((hash >>> 0) % 2147483646) + 1;
+}
+
+async function syncPinEvents(pins: PinnedShuttle[]): Promise<void> {
+  const events = await loadCustomEvents();
+  const pinEventIds = new Set(pins.map(shuttlePinEventId));
+  const kept = events.filter((e) => !e.id.startsWith('shuttle-pin-') || pinEventIds.has(e.id));
+  const existing = new Set(kept.map((e) => e.id));
+  for (const pin of pins) {
+    const ev = shuttlePinToEvent(pin);
+    if (!existing.has(ev.id)) kept.push(ev);
+  }
+  if (kept.length !== events.length || pins.some((p) => !existing.has(shuttlePinEventId(p)))) {
+    await saveCustomEvents(kept);
+  }
+}
+
+async function schedulePinReminder(pin: PinnedShuttle): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
-  await LocalNotifications.cancel({ notifications: [{ id: PIN_NOTIFICATION_ID }] }).catch(
-    () => undefined
-  );
+  const id = pinNotificationId(pin);
+  await LocalNotifications.cancel({ notifications: [{ id }] }).catch(() => undefined);
   if (!(await ReminderService.checkPermissionGranted())) return;
   const at = pinnedDepartureAt(pin);
   const remindAt = new Date(at.getTime() - 10 * 60000);
@@ -522,7 +593,7 @@ export async function pinShuttle(pin: PinnedShuttle): Promise<void> {
   await LocalNotifications.schedule({
     notifications: [
       {
-        id: PIN_NOTIFICATION_ID,
+        id,
         title: '班车提醒',
         body: `${pin.time} ${pin.lineName} ${pin.directionLabel}（${pin.from}）`,
         schedule: { at: scheduleAt },
@@ -531,11 +602,58 @@ export async function pinShuttle(pin: PinnedShuttle): Promise<void> {
   }).catch(() => undefined);
 }
 
-export async function clearPinnedShuttle(): Promise<void> {
-  await StorageService.remove(PIN_KEY);
-  if (Capacitor.isNativePlatform()) {
-    await LocalNotifications.cancel({ notifications: [{ id: PIN_NOTIFICATION_ID }] }).catch(
-      () => undefined
-    );
+async function cancelPinReminder(pin: PinnedShuttle): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  await LocalNotifications.cancel({ notifications: [{ id: pinNotificationId(pin) }] }).catch(
+    () => undefined
+  );
+}
+
+/** 全部置顶（多置顶，按发车时间排序；过期自动清理含日程与提醒）。 */
+export async function loadPinnedShuttles(): Promise<PinnedShuttle[]> {
+  let pins = (await StorageService.get<PinnedShuttle[]>(PINS_KEY)) ?? [];
+  if (!Array.isArray(pins)) pins = [];
+  if (pins.length === 0) {
+    const legacy = await StorageService.get<PinnedShuttle>(PIN_KEY);
+    if (legacy?.date && legacy?.time) pins = [legacy];
   }
+  const alive = pins
+    .filter((p) => p && p.date && p.time && !isPinnedExpired(p))
+    .sort((a, b) => pinnedDepartureAt(a).getTime() - pinnedDepartureAt(b).getTime());
+  if (alive.length !== pins.length) {
+    for (const p of pins) if (!alive.includes(p)) await cancelPinReminder(p);
+    await StorageService.set(PINS_KEY, alive);
+    await StorageService.remove(PIN_KEY);
+  }
+  await syncPinEvents(alive);
+  return alive;
+}
+
+/** 未来最近的一班置顶（课表页置顶卡）。 */
+export async function loadPinnedShuttle(): Promise<PinnedShuttle | null> {
+  const pins = await loadPinnedShuttles();
+  return pins[0] ?? null;
+}
+
+/** 置顶一班（可多置顶）：持久化 + 同步自定义日程 + 提前 10 分钟提醒。 */
+export async function pinShuttle(pin: PinnedShuttle): Promise<void> {
+  const pins = await loadPinnedShuttles();
+  const next = [...pins.filter((p) => pinIdentity(p) !== pinIdentity(pin)), pin].sort(
+    (a, b) => pinnedDepartureAt(a).getTime() - pinnedDepartureAt(b).getTime()
+  );
+  await StorageService.set(PINS_KEY, next);
+  await StorageService.remove(PIN_KEY);
+  await syncPinEvents(next);
+  await schedulePinReminder(pin);
+}
+
+/** 取消置顶：传 pin 只取消该班（含日程与提醒），不传取消全部。 */
+export async function clearPinnedShuttle(pin?: PinnedShuttle): Promise<void> {
+  const pins = await loadPinnedShuttles();
+  const removed = pin ? pins.filter((p) => pinIdentity(p) === pinIdentity(pin)) : pins;
+  const next = pin ? pins.filter((p) => pinIdentity(p) !== pinIdentity(pin)) : [];
+  await StorageService.set(PINS_KEY, next);
+  await StorageService.remove(PIN_KEY);
+  for (const p of removed) await cancelPinReminder(p);
+  await syncPinEvents(next);
 }

@@ -13,8 +13,10 @@ import {
   filterArrangements,
   computeSchemeProgress,
   countedLabourTotal,
+  parseLabourResult,
 } from '../src/services/academic';
 import { SHUTTLE_LINES, nextBus, todayTimes } from '../src/services/shuttle';
+import { resolveSelectedTermLabel } from '../src/utils/termOptions';
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -103,6 +105,17 @@ check(
 
 check('劳动学时封顶折算满', countedLabourTotal(18, 20, true) === 32);
 check('劳动学时未满', countedLabourTotal(4, 8, false) === 12);
+// queryFinalResult 分页响应：按 studentId 找本人行（旧实现把分页对象当单行显示 0）
+const labourParsed = parseLabourResult(
+  { data: { total_: 1, list: [{ studentId: '0000000', theoryScore: 100, necessaryHour: 8, electiveHour: 20, finalResult: '优' }] } },
+  '0000000',
+);
+check('劳动学时分页解析 32/32 优', labourParsed.countedTotal === 32 && labourParsed.finalResult === '优' && labourParsed.theoryScore === 100);
+check('劳动学时非本人行不取', parseLabourResult({ data: { list: [{ studentId: '9999999', necessaryHour: 8 }] } }, '0000000').countedTotal === 0);
+// 学期行标签生成
+check('学期标签归一化', resolveSelectedTermLabel({ term: '2026-2027-1', label: '' }) === '2026-2027 第1学期');
+check('学期标签 cal- 键按起始日推导', resolveSelectedTermLabel({ term: 'cal-122', label: '' }, '2026-09-14') === '2026-2027 第1学期');
+check('学期标签无选项按起始日推导', resolveSelectedTermLabel(undefined, '2027-02-22') === '2026-2027 第2学期');
 
 /* 班车转录抽查（对照 VER 15.6 图片） */
 const line = (id: string) => SHUTTLE_LINES.find((l) => l.id === id)!;
@@ -111,7 +124,13 @@ check('北安封浜返回末班 22:00', line('beian').directions[1].schedules[0]
 const bus822 = line('822').directions[0];
 check('822 工作日首班 5:05', bus822.schedules[0].times[0] === '5:05');
 check('822 双休日末班 20:48', bus822.schedules[1].times.at(-1) === '20:48');
-check('汽车城工作日含周五红班 16:00', line('autocity').directions[0].schedules[0].times.includes('16:00'));
+check('汽车城 16:00 标仅周五', line('autocity').directions[0].timeTags?.['16:00'] === '仅周五');
+check('周一汽车城无 16:00', !todayTimes(line('autocity').directions[0], new Date('2026-12-21T07:00:00')).includes('16:00'));
+check('周五汽车城有 16:00', todayTimes(line('autocity').directions[0], new Date('2026-12-25T07:00:00')).includes('16:00'));
+check('周日定班车无仅周六班次', !todayTimes(line('dingban').directions[0], new Date('2026-12-27T07:00:00')).includes('15:30'));
+check('周六定班车有仅周六班次', todayTimes(line('dingban').directions[0], new Date('2026-12-26T07:00:00')).includes('15:30'));
+check('教师班车内环标签', line('teacher-siping').directions[0].timeTags?.['17:20'] === '内环');
+check('班车备注无颜色指代', !SHUTTLE_LINES.some((l) => /黑色班次|蓝色|红色/.test(l.note)));
 check('112 安亭返回首班 5:38', line('112').directions[2].schedules[0].times[0] === '5:38');
 check('132 双休学校末班 20:23', line('132').directions[0].schedules[1].times.at(-1) === '20:23');
 check('大润发黄渡线已删除', !SHUTTLE_LINES.some((l) => l.id === 'rtmart' || l.name.includes('大润发')));
@@ -138,6 +157,9 @@ check('选课不实现提交', !academic.includes("student/elect'") && !academic
 const campus = read('src/views/CampusServicesView.vue');
 check('校园服务教务入口', campus.includes('showAcademic'));
 check('校园服务班车入口', campus.includes('showShuttle'));
+check('校园服务单页折叠结构', campus.includes('应用内功能') && campus.includes('网址导航') && campus.includes('服务导航') && !campus.includes('handleSectionChange'));
+check('教务查询无全校课表页签', !read('src/components/campus/AcademicModal.vue').includes('全校课表'));
+check('设置缓存无全校课表行', !read('src/services/dataCache.ts').includes('全校课表'));
 const shuttleModal = read('src/components/campus/ShuttleModal.vue');
 check('班车公众号提示可关闭', shuttleModal.includes('不再提示') && shuttleModal.includes('baoziyue-qr'));
 check('班车原文链接', shuttleModal.includes('mp.weixin.qq.com/s/DmQemIbf995hr13fmhIlnQ'));

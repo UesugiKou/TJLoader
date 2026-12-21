@@ -17,7 +17,6 @@
       <ion-toolbar>
         <ion-segment :value="segment" @ionChange="onSegmentChange" scrollable>
           <ion-segment-button value="election"><ion-label>选课</ion-label></ion-segment-button>
-          <ion-segment-button value="arrangement"><ion-label>全校课表</ion-label></ion-segment-button>
           <ion-segment-button value="scheme"><ion-label>培养方案</ion-label></ion-segment-button>
           <ion-segment-button value="labour"><ion-label>劳动学时</ion-label></ion-segment-button>
           <ion-segment-button value="ranking"><ion-label>专业排名</ion-label></ion-segment-button>
@@ -78,39 +77,6 @@
         <p v-if="watchList.length" class="hint">
           已盯 {{ watchList.length }} 个教学班，打开本页或手动刷新时检查余量，有余量时提示。
         </p>
-      </template>
-
-      <!-- 全校课表搜索 -->
-      <template v-else-if="segment === 'arrangement'">
-        <ion-segment :value="arrangementTerm" @ionChange="onArrangementTermChange">
-          <ion-segment-button value="next"><ion-label>下学期</ion-label></ion-segment-button>
-          <ion-segment-button value="current"><ion-label>本学期</ion-label></ion-segment-button>
-        </ion-segment>
-        <ion-searchbar v-model="arrKeyword" placeholder="课程名 / 代码" :debounce="150"></ion-searchbar>
-        <ion-searchbar v-model="arrTeacher" placeholder="教师" :debounce="150"></ion-searchbar>
-        <div class="chip-row">
-          <button
-            v-for="d in 7"
-            :key="d"
-            type="button"
-            class="f-chip"
-            :class="{ active: arrWeekday === d }"
-            @click="arrWeekday = arrWeekday === d ? 0 : d"
-          >
-            周{{ '一二三四五六日'[d - 1] }}
-          </button>
-        </div>
-        <p class="hint">共 {{ arrangementRows.length }} 条教学班，筛选后 {{ filteredArrangements.length }} 条（最多显示 100 条）。</p>
-        <ion-list :inset="true">
-          <ion-item v-for="(r, i) in filteredArrangements.slice(0, 100)" :key="r.teachClassCode + i" lines="none">
-            <ion-label class="ion-text-wrap">
-              <h3>{{ r.courseName }} · {{ r.teacher }}</h3>
-              <p>{{ r.courseCode }} · {{ r.credits }} 学分 · {{ r.faculty }} · {{ r.campus }}</p>
-              <p>{{ r.timeAndRoom }}</p>
-              <p>容量 {{ r.capacity }} · 已选 {{ r.enrolled }}</p>
-            </ion-label>
-          </ion-item>
-        </ion-list>
       </template>
 
       <!-- 培养方案进度 -->
@@ -190,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import {
   IonModal,
   IonHeader,
@@ -207,7 +173,6 @@ import {
   IonItem,
   IonBadge,
   IonInput,
-  IonSearchbar,
   IonSpinner,
   IonProgressBar,
   IonToast,
@@ -215,14 +180,11 @@ import {
 import { closeOutline, refreshOutline } from 'ionicons/icons';
 import {
   ElectionService,
-  ArrangementService,
   SchemeService,
   LabourService,
-  filterArrangements,
   type ElectionSnapshot,
   type TeachClassInfo,
   type WatchedTeachClass,
-  type ArrangementCourse,
   type SchemeInfo,
   type LabourHours,
 } from '@/services/academic';
@@ -231,7 +193,7 @@ import { openExternalUrl } from '@/services/externalBrowser';
 const props = defineProps<{ isOpen: boolean }>();
 const emit = defineEmits<{ (e: 'dismiss'): void }>();
 
-type Segment = 'election' | 'arrangement' | 'scheme' | 'labour' | 'ranking';
+type Segment = 'election' | 'scheme' | 'labour' | 'ranking';
 const segment = ref<Segment>('election');
 const loading = ref(false);
 const error = ref('');
@@ -243,19 +205,6 @@ const teachClassCourseCode = ref('');
 const teachClasses = ref<TeachClassInfo[]>([]);
 const teachClassQueried = ref(false);
 const watchList = ref<WatchedTeachClass[]>([]);
-
-const arrangementTerm = ref<'next' | 'current'>('next');
-const arrangementRows = ref<ArrangementCourse[]>([]);
-const arrKeyword = ref('');
-const arrTeacher = ref('');
-const arrWeekday = ref(0);
-const filteredArrangements = computed(() =>
-  filterArrangements(arrangementRows.value, {
-    keyword: arrKeyword.value,
-    teacher: arrTeacher.value,
-    weekday: arrWeekday.value || undefined,
-  }),
-);
 
 const scheme = ref<SchemeInfo | null>(null);
 const labour = ref<LabourHours | null>(null);
@@ -291,13 +240,6 @@ async function loadElection(force = false) {
   }
 }
 
-async function loadArrangement(force = false) {
-  // calendarId：本学期 122、下学期 123（2026-2027 学年；随学期推进需更新）
-  const calendarId = arrangementTerm.value === 'next' ? '123' : '122';
-  const rows = await run(() => ArrangementService.fetchAll(calendarId, force));
-  if (rows) arrangementRows.value = rows;
-}
-
 async function loadScheme() {
   if (scheme.value) return;
   scheme.value = await run(() => SchemeService.fetchScheme());
@@ -310,7 +252,6 @@ async function loadLabour() {
 
 function loadCurrent(force = false) {
   if (segment.value === 'election') void loadElection(force);
-  else if (segment.value === 'arrangement') void loadArrangement(force);
   else if (segment.value === 'scheme') void loadScheme();
   else if (segment.value === 'labour') void loadLabour();
 }
@@ -324,12 +265,6 @@ function refreshCurrent() {
 function onSegmentChange(event: CustomEvent) {
   segment.value = event.detail.value as Segment;
   loadCurrent();
-}
-
-function onArrangementTermChange(event: CustomEvent) {
-  arrangementTerm.value = event.detail.value as 'next' | 'current';
-  arrangementRows.value = [];
-  void loadArrangement();
 }
 
 async function queryTeachClasses() {
