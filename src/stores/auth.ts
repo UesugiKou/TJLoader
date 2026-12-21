@@ -278,12 +278,14 @@ export const useAuthStore = defineStore('auth', {
       await CookieStorageService.clearAllSessions();
       await StorageService.clear();
       await StorageService.set(ONBOARDING_SKIPPED_KEY, true);
-      // 底部选项卡开关与排序是界面偏好，退出登录后保留。
+      // 底部选项卡开关/排序与外观主题是界面偏好，退出登录后保留。
       try {
         const { tabPreferencesSnapshot, TAB_VISIBILITY_KEY } = await import(
           '@/services/tabVisibility'
         );
         await StorageService.set(TAB_VISIBILITY_KEY, tabPreferencesSnapshot());
+        const { themeModeSnapshot, THEME_MODE_KEY } = await import('@/services/theme');
+        await StorageService.set(THEME_MODE_KEY, themeModeSnapshot());
       } catch {
         /* 偏好恢复失败不阻断登出 */
       }

@@ -60,9 +60,36 @@
         </ion-card-content>
       </ion-card>
 
-      <!-- Canvas 作业截止提醒（默认开） -->
+      <!-- 通知与提醒：课前/勿扰与 Canvas 并排；课表页导出弹窗保留快捷入口，同一状态源 -->
       <ion-card>
+        <ion-card-header>
+          <ion-card-title>通知与提醒</ion-card-title>
+        </ion-card-header>
         <ion-card-content>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
+              课前提醒
+              <p>提前 15 分钟，本地通知</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="classReminderEnabled"
+              @ionChange="onClassReminderToggle($event)"
+              aria-label="课前提醒"
+            ></ion-toggle>
+          </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
+              上课勿扰提醒
+              <p>上课时通知提醒</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="dndReminderEnabled"
+              @ionChange="onDndReminderToggle($event)"
+              aria-label="上课勿扰提醒"
+            ></ion-toggle>
+          </ion-item>
           <ion-item lines="none" class="log-toggle-item">
             <ion-label class="ion-text-wrap">
               Canvas 截止提醒
@@ -78,12 +105,72 @@
         </ion-card-content>
       </ion-card>
 
-<!-- 自定义：底部选项卡开关与排序（设置固定最后） -->
+      <!-- 同步与数据：日历偏好（与导出弹窗两份同源）+ 数据与缓存 -->
       <ion-card>
         <ion-card-header>
-          <ion-card-title>自定义</ion-card-title>
+          <ion-card-title>同步与数据</ion-card-title>
         </ion-card-header>
         <ion-card-content>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">写入专用日历</ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="useDedicatedCalendar"
+              @ionChange="onDedicatedCalendarToggle($event)"
+              aria-label="写入专用日历"
+            ></ion-toggle>
+          </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label position="stacked">课程日历名称</ion-label>
+            <ion-input
+              v-model="courseCalendarTitle"
+              placeholder="TJLoader 课表"
+              @ionChange="onCalendarTitlesChange"
+            ></ion-input>
+          </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label position="stacked">考试日历名称</ion-label>
+            <ion-input
+              v-model="examCalendarTitle"
+              placeholder="TJLoader 考试"
+              @ionChange="onCalendarTitlesChange"
+            ></ion-input>
+          </ion-item>
+          <ion-item
+            v-for="item in cacheOverview"
+            :key="item.id"
+            lines="none"
+            class="log-toggle-item"
+          >
+            <ion-label>{{ item.label }}缓存</ion-label>
+            <ion-label slot="end" class="cache-updated">{{ formatCacheUpdated(item.updatedAt) }}</ion-label>
+          </ion-item>
+          <ion-button
+            expand="block"
+            fill="outline"
+            color="danger"
+            class="ion-margin-top"
+            @click="confirmClearCache"
+          >
+            清除缓存
+          </ion-button>
+        </ion-card-content>
+      </ion-card>
+
+<!-- 外观与自定义：主题三选项 + 底部选项卡开关与排序（设置固定最后） -->
+      <ion-card>
+        <ion-card-header>
+          <ion-card-title>外观与自定义</ion-card-title>
+        </ion-card-header>
+        <ion-card-content>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label>外观</ion-label>
+          </ion-item>
+          <ion-segment :value="themeMode" @ionChange="onThemeModeChange($event)">
+            <ion-segment-button v-for="opt in THEME_OPTIONS" :key="opt.value" :value="opt.value">
+              <ion-label>{{ opt.label }}</ion-label>
+            </ion-segment-button>
+          </ion-segment>
           <ion-item
             v-for="(tab, index) in orderedTabList"
             :key="tab.id"
@@ -205,6 +292,13 @@
         </ion-card-content>
       </ion-card>
 
+      <ion-toast
+        :is-open="showToast"
+        :message="toastMessage"
+        :duration="2500"
+        @didDismiss="showToast = false"
+      ></ion-toast>
+
       <!-- 登录凭证弹窗 -->
       <ion-modal :is-open="showLoginModal" @didDismiss="handleCredentialsModalDismiss">
         <ion-header>
@@ -279,6 +373,11 @@ import {
   IonButtons,
   IonInput,
   IonToggle,
+  IonSegment,
+  IonSegmentButton,
+  IonToast,
+  alertController,
+  onIonViewWillEnter,
 } from '@ionic/vue';
 import {
   codeSlashOutline,
@@ -295,6 +394,24 @@ import { isDebugBuild } from '@/config/buildConfig';
 import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
 import { UpdateCheckService, type UpdateCheckResult } from '@/services/updateCheck';
 import { CanvasService } from '@/services/canvas';
+import { ReminderService } from '@/services/reminderService';
+import { DndReminderService } from '@/services/dndReminder';
+import { CalendarSyncService, filterCoursesForImport } from '@/services/calendarSync';
+import { setClassReminderEnabled, setDndReminderEnabled } from '@/services/reminderControl';
+import {
+  THEME_OPTIONS,
+  themeModeState as themeMode,
+  setThemeMode,
+  type ThemeMode,
+} from '@/services/theme';
+import {
+  getCacheOverview,
+  clearDataCaches,
+  type CacheOverviewItem,
+} from '@/services/dataCache';
+import { useScheduleStore } from '@/stores/schedule';
+import { useGradesStore } from '@/stores/grades';
+import { useCampusServiceStore } from '@/stores/campusService';
 import {
   tabVisibilityState as tabVisibility,
   tabOrderState as tabOrder,
@@ -435,6 +552,144 @@ const onCanvasReminderToggle = async (event: CustomEvent) => {
   }
 };
 
+// 通知与提醒三开关 + 日历偏好：与课表页导出弹窗同一状态源（服务层持久化），
+// 每次进入设置页重新读取，两处一致。
+const scheduleStore = useScheduleStore();
+const classReminderEnabled = ref(false);
+const dndReminderEnabled = ref(false);
+const useDedicatedCalendar = ref(false);
+const courseCalendarTitle = ref('TJLoader 课表');
+const examCalendarTitle = ref('TJLoader 考试');
+const cacheOverview = ref<CacheOverviewItem[]>([]);
+const showToast = ref(false);
+const toastMessage = ref('');
+const showSettingsToast = (message: string) => {
+  toastMessage.value = message;
+  showToast.value = true;
+};
+
+const reminderToggleContext = async () => {
+  if (scheduleStore.courses.length === 0) {
+    await scheduleStore.loadCachedCourses().catch(() => undefined);
+  }
+  const excluded = await CalendarSyncService.getExcludedCourseKeys();
+  return {
+    courses: scheduleStore.courses,
+    termStartDate: scheduleStore.termStartDate,
+    termStartKnown: scheduleStore.termStartDateKnown,
+    coursesForImport: filterCoursesForImport(scheduleStore.courses, excluded),
+    useDedicatedCalendar: useDedicatedCalendar.value,
+  };
+};
+
+const onClassReminderToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  try {
+    const scheduled = await setClassReminderEnabled(enabled, await reminderToggleContext());
+    classReminderEnabled.value = enabled;
+    showSettingsToast(
+      enabled
+        ? scheduled > 0
+          ? `已开启课前提醒（未来 14 天 ${scheduled} 节）`
+          : '课前提醒已开启，未来 14 天内没有课程'
+        : '课前提醒已关闭，已取消全部待触发提醒',
+    );
+  } catch (err: any) {
+    classReminderEnabled.value = !enabled;
+    showSettingsToast(err?.message || (enabled ? '开启课前提醒失败' : '关闭课前提醒失败'));
+  }
+};
+
+const onDndReminderToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  try {
+    const scheduled = await setDndReminderEnabled(enabled, await reminderToggleContext());
+    dndReminderEnabled.value = enabled;
+    showSettingsToast(
+      enabled
+        ? scheduled > 0
+          ? `已开启勿扰提醒（未来 14 天 ${scheduled} 节）`
+          : '勿扰提醒已开启，未来 14 天内没有课程'
+        : '勿扰提醒已关闭，已取消全部待触发提醒',
+    );
+  } catch (err: any) {
+    dndReminderEnabled.value = !enabled;
+    showSettingsToast(err?.message || (enabled ? '开启勿扰提醒失败' : '关闭勿扰提醒失败'));
+  }
+};
+
+const onDedicatedCalendarToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  useDedicatedCalendar.value = enabled;
+  await CalendarSyncService.setUseDedicatedCalendar(enabled);
+};
+
+const onCalendarTitlesChange = async () => {
+  await CalendarSyncService.setCalendarTitles({
+    courseTitle: courseCalendarTitle.value,
+    examTitle: examCalendarTitle.value,
+  });
+  const titles = await CalendarSyncService.getCalendarTitles();
+  courseCalendarTitle.value = titles.courseTitle;
+  examCalendarTitle.value = titles.examTitle;
+};
+
+// 数据与缓存：更新时间总览 + 清除缓存（只清缓存，不登出、不删凭据与偏好）。
+const formatCacheUpdated = (updatedAt: number | null): string =>
+  updatedAt ? new Date(updatedAt).toLocaleString() : '暂无缓存';
+
+const confirmClearCache = async () => {
+  const alert = await alertController.create({
+    header: '清除缓存',
+    message: '只清除课表、考试、成绩、空教室与 Canvas 的本地缓存，不退出登录，凭证与偏好保留。下次同步会重新拉取。',
+    buttons: [
+      { text: '取消', role: 'cancel' },
+      {
+        text: '清除',
+        role: 'destructive',
+        handler: () => {
+          void clearCache();
+        },
+      },
+    ],
+  });
+  await alert.present();
+};
+
+const clearCache = async () => {
+  await clearDataCaches();
+  // 内存中的 store 同步重置，避免各页继续显示已清除的旧数据。
+  useScheduleStore().reset();
+  useGradesStore().reset();
+  useCampusServiceStore().reset();
+  cacheOverview.value = await getCacheOverview();
+  showSettingsToast('缓存已清除');
+};
+
+// 外观：自动/浅色/深色，即时生效并持久化。
+const onThemeModeChange = async (event: CustomEvent) => {
+  const value = (event.detail as { value?: string }).value as ThemeMode;
+  await setThemeMode(value);
+};
+
+const loadSettingsPrefs = async () => {
+  const [classOn, dndOn, canvasOn, dedicated, titles, overview] = await Promise.all([
+    ReminderService.getEnabled(),
+    DndReminderService.getEnabled(),
+    CanvasService.getReminderEnabled(),
+    CalendarSyncService.getUseDedicatedCalendar(),
+    CalendarSyncService.getCalendarTitles(),
+    getCacheOverview(),
+  ]);
+  classReminderEnabled.value = classOn;
+  dndReminderEnabled.value = dndOn;
+  canvasReminderEnabled.value = canvasOn;
+  useDedicatedCalendar.value = dedicated;
+  courseCalendarTitle.value = titles.courseTitle;
+  examCalendarTitle.value = titles.examTitle;
+  cacheOverview.value = overview;
+};
+
 // 底部选项卡开关与排序：即时生效并持久化，重启保持；设置固定最后。
 const orderedTabList = computed(() => orderedTabs(tabOrder.value));
 const onTabVisibilityToggle = async (id: ToggleableTabId, event: CustomEvent) => {
@@ -445,9 +700,14 @@ const onTabMove = async (id: ToggleableTabId, direction: -1 | 1) => {
   await moveTab(id, direction);
 };
 
+onIonViewWillEnter(() => {
+  // 导出弹窗里改过开关/日历名后回来，重新读取保持两处一致。
+  void loadSettingsPrefs();
+});
+
 onMounted(async () => {
   await loadTabVisibility();
-  canvasReminderEnabled.value = await CanvasService.getReminderEnabled();
+  await loadSettingsPrefs();
   await authStore.refreshSavedCredentials();
   // 真实姓名/院系缺失（或旧占位值）时后台刷新一次，不阻塞设置页。
   if (authStore.needsProfileRefresh()) {
@@ -547,6 +807,11 @@ ion-list-header ion-label {
 .update-notes {
   white-space: pre-wrap;
   word-break: break-word;
+}
+.cache-updated {
+  color: var(--tj-text-secondary);
+  font-size: 13px;
+  text-align: right;
 }
 .button-group {
   display: flex;

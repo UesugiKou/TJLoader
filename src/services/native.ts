@@ -43,14 +43,8 @@ export class NativeService {
         await StatusBar.setOverlaysWebView({ overlay: false });
       }
 
-      // 首次根据系统主题设置
-      const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      await this.updateStatusBarStyle(darkModeMediaQuery.matches);
-
-      // 动态监听系统深色模式切换
-      darkModeMediaQuery.addEventListener('change', async (e) => {
-        await this.updateStatusBarStyle(e.matches);
-      });
+      // 状态栏深浅由主题服务按实际生效主题驱动（自动/浅色/深色），
+      // 这里只做容器初始化，不再直接监听系统媒体查询。
     } catch (err) {
       console.warn('[NativeService] Failed to init StatusBar:', err);
     }

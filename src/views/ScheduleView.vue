@@ -812,6 +812,7 @@ import { openExternalUrl } from '@/services/externalBrowser';
 import { useCampusServiceStore } from '@/stores/campusService';
 import { ReminderService } from '@/services/reminderService';
 import { DndReminderService } from '@/services/dndReminder';
+import { setClassReminderEnabled, setDndReminderEnabled } from '@/services/reminderControl';
 import type { Course, ScheduleTermOption } from '@/types/campus';
 import { NativeService, ImpactStyle, NotificationType } from '@/services/native';
 import { generateScheduleIcs, generateExamIcs, downloadOrShareIcs, TONGJI_SECTION_TIMES } from '@/utils/calendar';
@@ -997,96 +998,55 @@ const handleSelectAllImportCourses = async () => {
   await CalendarSyncService.setExcludedCourseKeys([]);
 };
 
+// 课前/勿扰开关与设置页共用 reminderControl（同一状态源，两处一致），
+// 这里只负责弹窗内的提示文案与开关回滚。
+const reminderToggleContext = () => ({
+  courses: scheduleStore.courses,
+  termStartDate: scheduleStore.termStartDate,
+  termStartKnown: scheduleStore.termStartDateKnown,
+  coursesForImport: coursesForImport.value,
+  useDedicatedCalendar: useDedicatedCalendar.value,
+});
+
 const handleClassReminderToggle = async (enabled: boolean) => {
-  if (enabled) {
-    if (!requireTermStart()) return;
-    if (!ReminderService.isSupported()) {
-      toastMessage.value = '课前提醒仅在 App 内可用';
-      showToast.value = true;
-      return;
-    }
-    try {
-      const { scheduled } = await ReminderService.scheduleClassReminders(
-        scheduleStore.courses,
-        scheduleStore.termStartDate
-      );
-      classReminderEnabled.value = true;
-      await ReminderService.setEnabled(true);
-      // 提醒接管后，已同步的课程日历事件去掉系统日历提醒，避免同一节课提醒两次
-      await rewriteSyncedCourseAlerts(0);
+  try {
+    const scheduled = await setClassReminderEnabled(enabled, reminderToggleContext());
+    classReminderEnabled.value = enabled;
+    if (enabled) {
       toastMessage.value =
         scheduled > 0
           ? `已开启课前提醒（未来 14 天 ${scheduled} 节）`
           : '课前提醒已开启，未来 14 天内没有课程';
-      showToast.value = true;
-    } catch (err: any) {
-      // 权限被拒等：开关回滚为关闭（不落盘），提示原因
-      classReminderEnabled.value = false;
-      toastMessage.value = err.message || '开启课前提醒失败';
-      showToast.value = true;
+    } else {
+      toastMessage.value = '课前提醒已关闭，已取消全部待触发提醒';
     }
-    return;
+  } catch (err: any) {
+    // 权限被拒/未同步课表等：开关回滚（状态未落盘），提示原因
+    classReminderEnabled.value = !enabled;
+    toastMessage.value = err.message || (enabled ? '开启课前提醒失败' : '关闭课前提醒失败');
   }
-  await ReminderService.cancelAllReminders();
-  classReminderEnabled.value = false;
-  await ReminderService.setEnabled(false);
-  // 提醒关闭后，已同步的课程日历事件恢复 15 分钟系统日历提醒
-  await rewriteSyncedCourseAlerts(undefined);
-  toastMessage.value = '课前提醒已关闭，已取消全部待触发提醒';
   showToast.value = true;
+  syncRecord.value = await CalendarSyncService.getSyncRecord();
 };
 
 /** 功能 7：上课勿扰提醒开关（降级实现；无法自动开关系统勿扰，只发上课开始提醒）。 */
 const handleDndReminderToggle = async (enabled: boolean) => {
-  if (enabled) {
-    if (!requireTermStart()) return;
-    if (!DndReminderService.isSupported()) {
-      toastMessage.value = '上课勿扰提醒仅在 App 内可用';
-      showToast.value = true;
-      return;
-    }
-    try {
-      const { scheduled } = await DndReminderService.scheduleDndReminders(
-        scheduleStore.courses,
-        scheduleStore.termStartDate
-      );
-      dndReminderEnabled.value = true;
-      await DndReminderService.setEnabled(true);
+  try {
+    const scheduled = await setDndReminderEnabled(enabled, reminderToggleContext());
+    dndReminderEnabled.value = enabled;
+    if (enabled) {
       toastMessage.value =
         scheduled > 0
           ? `已开启勿扰提醒（未来 14 天 ${scheduled} 节）`
           : '勿扰提醒已开启，未来 14 天内没有课程';
-      showToast.value = true;
-    } catch (err: any) {
-      dndReminderEnabled.value = false;
-      toastMessage.value = err.message || '开启勿扰提醒失败';
-      showToast.value = true;
+    } else {
+      toastMessage.value = '勿扰提醒已关闭，已取消全部待触发提醒';
     }
-    return;
+  } catch (err: any) {
+    dndReminderEnabled.value = !enabled;
+    toastMessage.value = err.message || (enabled ? '开启勿扰提醒失败' : '关闭勿扰提醒失败');
   }
-  await DndReminderService.cancelDndReminders();
-  dndReminderEnabled.value = false;
-  await DndReminderService.setEnabled(false);
-  toastMessage.value = '勿扰提醒已关闭，已取消全部待触发提醒';
   showToast.value = true;
-};
-
-/**
- * 按当前提醒开关重写已同步的课程日历事件提醒（仅在已有同步记录时执行，
- * 静默失败不阻塞开关操作；下次同步课程时也会按开关重新决定）。
- */
-const rewriteSyncedCourseAlerts = async (courseAlertMinutes?: number) => {
-  try {
-    const record = await CalendarSyncService.getSyncRecord();
-    if (!record || record.courseCount === 0 || scheduleStore.courses.length === 0) return;
-    await CalendarSyncService.syncCourses(coursesForImport.value, scheduleStore.termStartDate, {
-      useDedicatedCalendar: useDedicatedCalendar.value,
-      courseAlertMinutes,
-    });
-    syncRecord.value = await CalendarSyncService.getSyncRecord();
-  } catch {
-    // 重写提醒失败不阻塞，待下次同步时再按开关决定
-  }
 };
 
 const handleSyncCourses = async () => {
@@ -2250,8 +2210,6 @@ const getUrgencyColor = (level: string): string => {
   align-items: flex-start;
 }
 .dedicated-toggle-item ion-toggle { margin-top: 2px; flex-shrink: 0; }
-@media (prefers-color-scheme: dark) {
-  .today-dot { background: var(--ion-color-primary-shade); }
-  .weekday-chip.active { background: var(--ion-color-primary-shade); }
-}
+:global(:root.tj-theme-dark) .today-dot { background: var(--ion-color-primary-shade); }
+:global(:root.tj-theme-dark) .weekday-chip.active { background: var(--ion-color-primary-shade); }
 </style>

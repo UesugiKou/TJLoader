@@ -156,7 +156,7 @@ check(
   tabsPage.includes('maybeCanvasAutoSync') && !tabsPage.includes('isTabVisible(tabVisibility.value, \'canvas\') &&')
 );
 const settings = read('src/views/SettingsView.vue');
-check('设置页有自定义区', settings.includes('>自定义</ion-card-title>'));
+check('设置页有自定义区', settings.includes('>外观与自定义</ion-card-title>'));
 check('设置页按序逐项开关', settings.includes('v-for="(tab, index) in orderedTabList"'));
 check('设置页上移下移', settings.includes("onTabMove(tab.id, -1)") && settings.includes("onTabMove(tab.id, 1)"));
 check('设置页排序持久化', settings.includes('moveTab(id, direction)'));

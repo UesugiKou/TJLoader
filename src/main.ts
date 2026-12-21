@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
 import { chipScrollDirective } from './directives/chipScroll';
+import { initTheme } from './services/theme';
 
 import { IonicVue } from '@ionic/vue';
 
@@ -29,12 +30,15 @@ import '@ionic/vue/css/display.css';
  * https://ionicframework.com/docs/theming/dark-mode
  */
 
-/* import '@ionic/vue/css/palettes/dark.always.css'; */
-/* import '@ionic/vue/css/palettes/dark.class.css'; */
-import '@ionic/vue/css/palettes/dark.system.css';
+/* 深色调色板走 class 切换（ion-palette-dark），由主题服务按
+   自动/浅色/深色解析后与 tj-theme-dark 同开同关，支持手动深浅。 */
+import '@ionic/vue/css/palettes/dark.class.css';
 
 /* Theme variables */
 import './theme/variables.css';
+
+// 主题先于首帧应用（同步读镜像），避免深色闪白。
+initTheme();
 
 const app = createApp(App);
 const pinia = createPinia();

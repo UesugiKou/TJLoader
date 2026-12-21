@@ -97,125 +97,125 @@
   --tj-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.06);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root,
-  :root.ios,
-  :root.md,
-  body {
-    /* 品牌主色在深色底与白字对比度下保持清晰可读 */
-    --ion-color-primary: #3b8eea;
-    --ion-color-primary-rgb: 59, 142, 234;
-    --ion-color-primary-contrast: #ffffff;
-    --ion-color-primary-contrast-rgb: 255, 255, 255;
-    --ion-color-primary-shade: #2c78d1;
-    --ion-color-primary-tint: #58a1f0;
+/* 深色变量：由主题服务按 自动/浅色/深色 解析后切换 <html> 的
+   tj-theme-dark 类（与 Ionic dark.class 调色板同开同关），不再直接跟随媒体查询 */
+:root.tj-theme-dark,
+:root.tj-theme-dark.ios,
+:root.tj-theme-dark.md,
+:root.tj-theme-dark body {
+  /* 品牌主色在深色底与白字对比度下保持清晰可读 */
+  --ion-color-primary: #3b8eea;
+  --ion-color-primary-rgb: 59, 142, 234;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #2c78d1;
+  --ion-color-primary-tint: #58a1f0;
 
-    --ion-color-secondary: #46b1ff;
-    --ion-color-secondary-rgb: 70, 177, 255;
-    --ion-color-secondary-contrast: #0b1623;
-    --ion-color-secondary-contrast-rgb: 11, 22, 35;
-    --ion-color-secondary-shade: #3e9ce0;
-    --ion-color-secondary-tint: #59b9ff;
+  --ion-color-secondary: #46b1ff;
+  --ion-color-secondary-rgb: 70, 177, 255;
+  --ion-color-secondary-contrast: #0b1623;
+  --ion-color-secondary-contrast-rgb: 11, 22, 35;
+  --ion-color-secondary-shade: #3e9ce0;
+  --ion-color-secondary-tint: #59b9ff;
 
-    --ion-color-tertiary: #8482fb;
-    --ion-color-tertiary-rgb: 132, 130, 251;
-    --ion-color-tertiary-contrast: #0b1026;
-    --ion-color-tertiary-contrast-rgb: 11, 16, 38;
-    --ion-color-tertiary-shade: #7472dd;
-    --ion-color-tertiary-tint: #908ffb;
+  --ion-color-tertiary: #8482fb;
+  --ion-color-tertiary-rgb: 132, 130, 251;
+  --ion-color-tertiary-contrast: #0b1026;
+  --ion-color-tertiary-contrast-rgb: 11, 16, 38;
+  --ion-color-tertiary-shade: #7472dd;
+  --ion-color-tertiary-tint: #908ffb;
 
-    --ion-color-success: #2dd55b;
-    --ion-color-success-rgb: 45, 213, 91;
-    --ion-color-success-contrast: #082012;
-    --ion-color-success-contrast-rgb: 8, 32, 18;
-    --ion-color-success-shade: #28bb50;
-    --ion-color-success-tint: #42d96b;
+  --ion-color-success: #2dd55b;
+  --ion-color-success-rgb: 45, 213, 91;
+  --ion-color-success-contrast: #082012;
+  --ion-color-success-contrast-rgb: 8, 32, 18;
+  --ion-color-success-shade: #28bb50;
+  --ion-color-success-tint: #42d96b;
 
-    --ion-color-warning: #ffce31;
-    --ion-color-warning-rgb: 255, 206, 49;
-    --ion-color-warning-contrast: #1a1400;
-    --ion-color-warning-contrast-rgb: 26, 20, 0;
-    --ion-color-warning-shade: #e0b52b;
-    --ion-color-warning-tint: #ffd346;
+  --ion-color-warning: #ffce31;
+  --ion-color-warning-rgb: 255, 206, 49;
+  --ion-color-warning-contrast: #1a1400;
+  --ion-color-warning-contrast-rgb: 26, 20, 0;
+  --ion-color-warning-shade: #e0b52b;
+  --ion-color-warning-tint: #ffd346;
 
-    --ion-color-danger: #f24c58;
-    --ion-color-danger-rgb: 242, 76, 88;
-    --ion-color-danger-contrast: #ffffff;
-    --ion-color-danger-contrast-rgb: 255, 255, 255;
-    --ion-color-danger-shade: #d5434d;
-    --ion-color-danger-tint: #f35e69;
+  --ion-color-danger: #f24c58;
+  --ion-color-danger-rgb: 242, 76, 88;
+  --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: #d5434d;
+  --ion-color-danger-tint: #f35e69;
 
-    --ion-color-light: #22252b;
-    --ion-color-light-rgb: 34, 37, 43;
-    --ion-color-light-contrast: #f2f4f8;
-    --ion-color-light-contrast-rgb: 242, 244, 248;
-    --ion-color-light-shade: #1c1e24;
-    --ion-color-light-tint: #32363f;
+  --ion-color-light: #22252b;
+  --ion-color-light-rgb: 34, 37, 43;
+  --ion-color-light-contrast: #f2f4f8;
+  --ion-color-light-contrast-rgb: 242, 244, 248;
+  --ion-color-light-shade: #1c1e24;
+  --ion-color-light-tint: #32363f;
 
-    --ion-color-medium: #a5adbc;
-    --ion-color-medium-rgb: 165, 173, 188;
-    --ion-color-medium-contrast: #121212;
-    --ion-color-medium-contrast-rgb: 18, 18, 18;
-    --ion-color-medium-shade: #9198a5;
-    --ion-color-medium-tint: #aeb5c3;
+  --ion-color-medium: #a5adbc;
+  --ion-color-medium-rgb: 165, 173, 188;
+  --ion-color-medium-contrast: #121212;
+  --ion-color-medium-contrast-rgb: 18, 18, 18;
+  --ion-color-medium-shade: #9198a5;
+  --ion-color-medium-tint: #aeb5c3;
 
-    --ion-color-dark: #f2f4f8;
-    --ion-color-dark-rgb: 242, 244, 248;
-    --ion-color-dark-contrast: #121212;
-    --ion-color-dark-contrast-rgb: 18, 18, 18;
-    --ion-color-dark-shade: #d5d7dc;
-    --ion-color-dark-tint: #f5f7fa;
+  --ion-color-dark: #f2f4f8;
+  --ion-color-dark-rgb: 242, 244, 248;
+  --ion-color-dark-contrast: #121212;
+  --ion-color-dark-contrast-rgb: 18, 18, 18;
+  --ion-color-dark-shade: #d5d7dc;
+  --ion-color-dark-tint: #f5f7fa;
 
-    --ion-background-color: #121212;
-    --ion-background-color-rgb: 18, 18, 18;
-    --ion-text-color: #f2f4f8;
-    --ion-text-color-rgb: 242, 244, 248;
-    --ion-border-color: #2b2f38;
-    --ion-item-border-color: #2b2f38;
-    --ion-card-background: #1c1f26;
-    --ion-item-background: #1c1f26;
-    --ion-toolbar-background: #181b20;
-    --ion-toolbar-color: #f2f4f8;
-    --ion-tab-bar-background: #181b20;
-    --ion-tab-bar-border-color: #2b2f38;
-    --ion-tab-bar-color: #9da3ae;
-    --ion-tab-bar-color-selected: #58a1f0;
+  --ion-background-color: #121212;
+  --ion-background-color-rgb: 18, 18, 18;
+  --ion-text-color: #f2f4f8;
+  --ion-text-color-rgb: 242, 244, 248;
+  --ion-border-color: #2b2f38;
+  --ion-item-border-color: #2b2f38;
+  --ion-card-background: #1c1f26;
+  --ion-item-background: #1c1f26;
+  --ion-toolbar-background: #181b20;
+  --ion-toolbar-color: #f2f4f8;
+  --ion-tab-bar-background: #181b20;
+  --ion-tab-bar-border-color: #2b2f38;
+  --ion-tab-bar-color: #9da3ae;
+  --ion-tab-bar-color-selected: #58a1f0;
 
-    --ion-color-step-50: #1a1d24;
-    --ion-color-step-100: #232730;
-    --ion-color-step-150: #2d323d;
-    --ion-color-step-200: #373d4a;
-    --ion-color-step-300: #4c5363;
-    --ion-color-step-400: #666e80;
-    --ion-color-step-500: #828b9d;
-    --ion-color-step-600: #9da6b8;
-    --ion-color-step-700: #b8c0cf;
-    --ion-color-step-800: #d1d7e2;
-    --ion-color-step-900: #e8ecf2;
+  --ion-color-step-50: #1a1d24;
+  --ion-color-step-100: #232730;
+  --ion-color-step-150: #2d323d;
+  --ion-color-step-200: #373d4a;
+  --ion-color-step-300: #4c5363;
+  --ion-color-step-400: #666e80;
+  --ion-color-step-500: #828b9d;
+  --ion-color-step-600: #9da6b8;
+  --ion-color-step-700: #b8c0cf;
+  --ion-color-step-800: #d1d7e2;
+  --ion-color-step-900: #e8ecf2;
 
-    /* TJLoader 语义化主题变量（深色） */
-    --tj-surface-subtle: #1a1d24;
-    --tj-surface-card: #1c1f26;
-    --tj-surface-elevated: #252933;
-    --tj-border-subtle: #2e333e;
-    --tj-text-primary: #f2f4f8;
-    --tj-text-secondary: #c2c8d4;
-    --tj-text-muted: #a5adbc;
-    --tj-primary-soft-bg: rgba(59, 142, 234, 0.18);
-    --tj-primary-soft-text: #7cb8ff;
-    --tj-today-column-bg: rgba(59, 142, 234, 0.13);
-    --tj-danger-soft-bg: rgba(242, 76, 88, 0.16);
-    --tj-danger-soft-border: rgba(242, 76, 88, 0.36);
-    --tj-danger-soft-text: #ff8e96;
-    --tj-success-soft-bg: rgba(45, 213, 91, 0.15);
-    --tj-success-text: #2dd36f;
-    --tj-success-soft-border: rgba(45, 213, 91, 0.32);
-    --tj-warning-soft-bg: rgba(255, 206, 49, 0.16);
-    --tj-overview-gradient: linear-gradient(135deg, #104982 0%, #1e62a8 100%);
-    --tj-overview-text: #ffffff;
-    --tj-overview-accent: #ffd659;
-    --tj-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.38);
-  }
+  /* TJLoader 语义化主题变量（深色） */
+  --tj-surface-subtle: #1a1d24;
+  --tj-surface-card: #1c1f26;
+  --tj-surface-elevated: #252933;
+  --tj-border-subtle: #2e333e;
+  --tj-text-primary: #f2f4f8;
+  --tj-text-secondary: #c2c8d4;
+  --tj-text-muted: #a5adbc;
+  --tj-primary-soft-bg: rgba(59, 142, 234, 0.18);
+  --tj-primary-soft-text: #7cb8ff;
+  --tj-today-column-bg: rgba(59, 142, 234, 0.13);
+  --tj-danger-soft-bg: rgba(242, 76, 88, 0.16);
+  --tj-danger-soft-border: rgba(242, 76, 88, 0.36);
+  --tj-danger-soft-text: #ff8e96;
+  --tj-success-soft-bg: rgba(45, 213, 91, 0.15);
+  --tj-success-text: #2dd36f;
+  --tj-success-soft-border: rgba(45, 213, 91, 0.32);
+  --tj-warning-soft-bg: rgba(255, 206, 49, 0.16);
+  --tj-overview-gradient: linear-gradient(135deg, #104982 0%, #1e62a8 100%);
+  --tj-overview-text: #ffffff;
+  --tj-overview-accent: #ffd659;
+  --tj-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.38);
 }
 
 /* 分段控件统一：固定高度、文字垂直居中、选中块与底槽比例协调（全应用 ion-segment） */
