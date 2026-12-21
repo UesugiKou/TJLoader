@@ -114,7 +114,7 @@ check('822 双休日末班 20:48', bus822.schedules[1].times.at(-1) === '20:48')
 check('汽车城工作日含周五红班 16:00', line('autocity').directions[0].schedules[0].times.includes('16:00'));
 check('112 安亭返回首班 5:38', line('112').directions[2].schedules[0].times[0] === '5:38');
 check('132 双休学校末班 20:23', line('132').directions[0].schedules[1].times.at(-1) === '20:23');
-check('大润发周二四六', line('rtmart').directions[0].schedules[0].weekdays?.join(',') === '2,4,6');
+check('大润发黄渡线已删除', !SHUTTLE_LINES.some((l) => l.id === 'rtmart' || l.name.includes('大润发')));
 check('定班车工作日嘉定三班', line('dingban').directions[0].schedules[0].times.join(',') === '6:30,12:15,16:30');
 check('教师班车四平双休嘉定 16:30', line('teacher-siping').directions[0].schedules[1].times.join(',') === '16:30');
 check('教师班车沪西工作日返回含 6:50', line('teacher-huxi').directions[1].schedules[0].times.includes('6:50'));
@@ -126,9 +126,6 @@ check('周一 DZ1 倒计时 70 分钟', nextBus(line('dz1').directions[0], monda
 const lateNight = new Date('2026-12-21T23:00:00');
 const nb = nextBus(line('dz1').directions[0], lateNight);
 check('深夜下一班为次日首班', nb?.nextDay === true && nb?.time === '6:50');
-// 2026-12-26 是周六，大润发运行；周日不运行
-check('周六大润发有班', todayTimes(line('rtmart').directions[0], new Date('2026-12-26T08:00:00')).length === 4);
-check('周日大润发无班', todayTimes(line('rtmart').directions[0], new Date('2026-12-27T08:00:00')).length === 0);
 // 双休日 822 用双休表
 check(
   '周六 822 双休表首班后',

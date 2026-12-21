@@ -9,7 +9,7 @@ export type ShuttleDayType = 'weekday' | 'weekend' | 'holiday' | 'daily';
 
 export interface ShuttleSchedule {
   dayType: ShuttleDayType;
-  /** 仅特定星期运行（1=周一…7=周日），如大润发周二四六。 */
+  /** 仅特定星期运行（1=周一…7=周日）。 */
   weekdays?: number[];
   times: string[];
 }
@@ -271,24 +271,6 @@ export const SHUTTLE_LINES: ShuttleLine[] = [
             '15:15', '15:45', '16:15', '16:45', '17:15', '17:45', '18:15', '18:45', '19:20',
           ],
         ),
-      },
-    ],
-  },
-  {
-    id: 'rtmart',
-    name: '大润发免费班车（黄渡线）',
-    group: '轨交 11 号线',
-    note: '仅周二、周四、周六运行，免费，但可能会超载。',
-    directions: [
-      {
-        label: '学校 → 大润发',
-        from: '学校正门口',
-        schedules: [{ dayType: 'daily', weekdays: [2, 4, 6], times: ['7:49', '9:39', '11:39', '14:39'] }],
-      },
-      {
-        label: '大润发 → 学校',
-        from: '大润发班车停车场',
-        schedules: [{ dayType: 'daily', weekdays: [2, 4, 6], times: ['7:10', '9:00', '11:00', '14:00'] }],
       },
     ],
   },
