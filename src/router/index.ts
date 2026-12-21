@@ -2,6 +2,11 @@ import { createRouter, createWebHistory } from '@ionic/vue-router';
 import { RouteRecordRaw } from 'vue-router';
 import TabsPage from '@/views/TabsPage.vue';
 import { useAuthStore } from '@/stores/auth';
+import {
+  loadTabVisibility,
+  firstVisibleTabPath,
+  resolveTabFallback,
+} from '@/services/tabVisibility';
 
 const routes: Array<RouteRecordRaw> = [
   {
@@ -26,6 +31,7 @@ const routes: Array<RouteRecordRaw> = [
     children: [
       {
         path: '',
+        // 重定向目标若被隐藏，路由守卫会再回退到第一个可见选项卡。
         redirect: '/tabs/schedule',
       },
       {
@@ -85,8 +91,12 @@ router.beforeEach(async (to) => {
     }
   }
 
+  // 底部选项卡自定义开关：入口路径落到第一个仍可见的选项卡，
+  // 直达被隐藏选项卡的路由回退到第一个可见项（全部隐藏则设置）。
+  const tabVisibility = await loadTabVisibility();
+
   if (to.path === '/') {
-    return authStore.canEnterFullTabs ? '/tabs/schedule' : '/guest';
+    return authStore.canEnterFullTabs ? firstVisibleTabPath(tabVisibility) : '/guest';
   }
 
   if (to.path.startsWith('/tabs') && !authStore.canEnterFullTabs) {
@@ -94,7 +104,12 @@ router.beforeEach(async (to) => {
   }
 
   if (to.path === '/guest' && authStore.canEnterFullTabs) {
-    return '/tabs/schedule';
+    return firstVisibleTabPath(tabVisibility);
+  }
+
+  const tabFallback = resolveTabFallback(to.path, tabVisibility);
+  if (tabFallback) {
+    return tabFallback;
   }
 
   return true;

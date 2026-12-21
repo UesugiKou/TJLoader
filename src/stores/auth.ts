@@ -278,6 +278,15 @@ export const useAuthStore = defineStore('auth', {
       await CookieStorageService.clearAllSessions();
       await StorageService.clear();
       await StorageService.set(ONBOARDING_SKIPPED_KEY, true);
+      // 底部选项卡开关是界面偏好，退出登录后保留。
+      try {
+        const { tabVisibilityState, TAB_VISIBILITY_KEY } = await import(
+          '@/services/tabVisibility'
+        );
+        await StorageService.set(TAB_VISIBILITY_KEY, tabVisibilityState.value);
+      } catch {
+        /* 偏好恢复失败不阻断登出 */
+      }
 
       const [{ useScheduleStore }, { useGradesStore }, { useCampusServiceStore }] =
         await Promise.all([

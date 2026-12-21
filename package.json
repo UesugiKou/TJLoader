@@ -39,7 +39,8 @@
     "test:features": "vite-node scripts/verify-features.ts",
     "test:look": "vite-node scripts/verify-look-replay.ts",
     "test:version-tools": "node scripts/verify-version-tools.mjs",
-    "test:canvas": "vite-node scripts/verify-canvas.ts"
+    "test:canvas": "vite-node scripts/verify-canvas.ts",
+    "test:tabs": "vite-node scripts/verify-tab-visibility.ts"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "^6.0.1",

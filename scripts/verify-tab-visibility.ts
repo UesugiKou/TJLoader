@@ -1,0 +1,110 @@
+/**
+ * 底部选项卡自定义开关验证（2026-12-21）。
+ * 纯逻辑离线测试：开关归一化/持久化形态/回退路由 + 接线检查。
+ * 用法：npm run test:tabs
+ */
+import {
+  TOGGLEABLE_TABS,
+  SETTINGS_TAB_PATH,
+  defaultTabVisibility,
+  normalizeTabVisibility,
+  isTabVisible,
+  firstVisibleTabPath,
+  resolveTabFallback,
+} from '../src/services/tabVisibility';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+let passed = 0;
+function check(name: string, cond: boolean, detail = '') {
+  if (!cond) throw new Error(`断言失败：${name}${detail ? `（${detail}）` : ''}`);
+  passed += 1;
+  console.log(`  ✅ ${name}`);
+}
+
+/* ---------- 定义 ---------- */
+check('可开关项为 5 个', TOGGLEABLE_TABS.length === 5);
+check(
+  '顺序为课表/成绩/Canvas/空教室/校园服务',
+  TOGGLEABLE_TABS.map((t) => t.id).join(',') === 'schedule,grades,canvas,classrooms,services'
+);
+check('设置不在可开关列表', !TOGGLEABLE_TABS.some((t) => t.path === SETTINGS_TAB_PATH));
+check('空教室无路由（弹窗）', TOGGLEABLE_TABS.find((t) => t.id === 'classrooms')?.path === null);
+
+/* ---------- 默认与归一化 ---------- */
+const defaults = defaultTabVisibility();
+check('默认全部开启', TOGGLEABLE_TABS.every((t) => defaults[t.id] === true));
+check('无持久化值按全部开启', TOGGLEABLE_TABS.every((t) => normalizeTabVisibility(null)[t.id]));
+check('非对象持久化值按全部开启', TOGGLEABLE_TABS.every((t) => normalizeTabVisibility('x')[t.id]));
+const partial = normalizeTabVisibility({ canvas: false, grades: 'no', unknown: false });
+check('显式 false 才隐藏', partial.canvas === false && isTabVisible(partial, 'canvas') === false);
+check('非布尔值不隐藏', partial.grades === true);
+check('未知键忽略', !('unknown' in partial));
+check('未记录项保持开启', partial.schedule && partial.classrooms && partial.services);
+
+/* ---------- 第一个可见项 ---------- */
+check('全部开启落到课表', firstVisibleTabPath(defaults) === '/tabs/schedule');
+check(
+  '关课表落到成绩',
+  firstVisibleTabPath({ ...defaults, schedule: false }) === '/tabs/grades'
+);
+check(
+  '只剩校园服务落到校园服务',
+  firstVisibleTabPath({
+    schedule: false, grades: false, canvas: false, classrooms: true, services: true,
+  }) === '/tabs/services'
+);
+check(
+  '全部关掉回退设置',
+  firstVisibleTabPath({
+    schedule: false, grades: false, canvas: false, classrooms: false, services: false,
+  }) === SETTINGS_TAB_PATH
+);
+check(
+  '只剩空教室（无路由）回退设置',
+  firstVisibleTabPath({
+    schedule: false, grades: false, canvas: false, classrooms: true, services: false,
+  }) === SETTINGS_TAB_PATH
+);
+
+/* ---------- 回退路由 ---------- */
+check('可见路径不回退', resolveTabFallback('/tabs/canvas', defaults) === null);
+check(
+  '隐藏路径回退第一个可见项',
+  resolveTabFallback('/tabs/schedule', { ...defaults, schedule: false }) === '/tabs/grades'
+);
+check(
+  '全部隐藏时回退设置',
+  resolveTabFallback('/tabs/grades', {
+    schedule: false, grades: false, canvas: false, classrooms: false, services: false,
+  }) === SETTINGS_TAB_PATH
+);
+check('设置页永不回退', resolveTabFallback(SETTINGS_TAB_PATH, {
+  schedule: false, grades: false, canvas: false, classrooms: false, services: false,
+}) === null);
+check('非选项卡路径不干预', resolveTabFallback('/guest', defaults) === null);
+check('旧 catalog 路径不干预（由重定向处理）', resolveTabFallback('/tabs/catalog', defaults) === null);
+
+/* ---------- 接线 ---------- */
+const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8');
+const tabsPage = read('src/views/TabsPage.vue');
+for (const id of ['schedule', 'grades', 'canvas', 'classrooms', 'services']) {
+  check(`TabsPage 按开关渲染 ${id}`, tabsPage.includes(`v-if="tabVisibility.${id}"`));
+}
+check('TabsPage 设置按钮无开关', !/v-if="tabVisibility[^"]*" tab="settings"/.test(tabsPage));
+check('TabsPage 当前项被关自动切换', tabsPage.includes('resolveTabFallback(route.path'));
+check(
+  '隐藏 Canvas 不停后台同步',
+  tabsPage.includes('maybeCanvasAutoSync') && !tabsPage.includes('tabVisibility.canvas &&')
+);
+const settings = read('src/views/SettingsView.vue');
+check('设置页有自定义区', settings.includes('>自定义</ion-card-title>'));
+check('设置页逐项开关', settings.includes('v-for="tab in TOGGLEABLE_TABS"'));
+check('设置页开关持久化', settings.includes('setTabVisible(id, visible)'));
+const router = read('src/router/index.ts');
+check('路由守卫回退隐藏项', router.includes('resolveTabFallback(to.path'));
+check('入口落到第一个可见项', router.includes('firstVisibleTabPath(tabVisibility)'));
+const auth = read('src/stores/auth.ts');
+check('退出登录保留选项卡偏好', auth.includes('TAB_VISIBILITY_KEY'));
+
+console.log(`\n全部 ${passed} 条断言通过`);

@@ -78,6 +78,29 @@
         </ion-card-content>
       </ion-card>
 
+<!-- 自定义：底部选项卡开关（设置常驻） -->
+      <ion-card>
+        <ion-card-header>
+          <ion-card-title>自定义</ion-card-title>
+        </ion-card-header>
+        <ion-card-content>
+          <ion-item
+            v-for="tab in TOGGLEABLE_TABS"
+            :key="tab.id"
+            lines="none"
+            class="log-toggle-item"
+          >
+            <ion-label>{{ tab.label }}</ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="tabVisibility[tab.id]"
+              @ionChange="onTabVisibilityToggle(tab.id, $event)"
+              :aria-label="`${tab.label}选项卡`"
+            ></ion-toggle>
+          </ion-item>
+        </ion-card-content>
+      </ion-card>
+
       <!-- 运行日志（仅 debug 构建） -->
       <ion-card v-if="isDebugBuild">
         <ion-card-header>
@@ -250,6 +273,13 @@ import { isDebugBuild } from '@/config/buildConfig';
 import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
 import { UpdateCheckService, type UpdateCheckResult } from '@/services/updateCheck';
 import { CanvasService } from '@/services/canvas';
+import {
+  TOGGLEABLE_TABS,
+  tabVisibilityState as tabVisibility,
+  loadTabVisibility,
+  setTabVisible,
+  type ToggleableTabId,
+} from '@/services/tabVisibility';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { logger } from '@/services/logger';
 import { exportRunLog } from '@/services/logExport';
@@ -381,7 +411,14 @@ const onCanvasReminderToggle = async (event: CustomEvent) => {
   }
 };
 
+// 底部选项卡开关：即时生效并持久化，重启保持；设置常驻不可关。
+const onTabVisibilityToggle = async (id: ToggleableTabId, event: CustomEvent) => {
+  const visible = Boolean((event.detail as { checked?: boolean }).checked);
+  await setTabVisible(id, visible);
+};
+
 onMounted(async () => {
+  await loadTabVisibility();
   canvasReminderEnabled.value = await CanvasService.getReminderEnabled();
   await authStore.refreshSavedCredentials();
   // 真实姓名/院系缺失（或旧占位值）时后台刷新一次，不阻塞设置页。

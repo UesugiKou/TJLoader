@@ -4,28 +4,28 @@
       <ion-router-outlet></ion-router-outlet>
       <!-- 底部托盘：课表 / 成绩 / Canvas / 教室使用情况（弹窗） / 校园服务（服务目录已合并） / 设置 -->
       <ion-tab-bar slot="bottom">
-        <ion-tab-button tab="schedule" href="/tabs/schedule" @click="handleTabClick">
+        <ion-tab-button v-if="tabVisibility.schedule" tab="schedule" href="/tabs/schedule" @click="handleTabClick">
           <ion-icon :icon="calendarOutline" />
           <ion-label>课表</ion-label>
         </ion-tab-button>
 
-        <ion-tab-button tab="grades" href="/tabs/grades" @click="handleTabClick">
+        <ion-tab-button v-if="tabVisibility.grades" tab="grades" href="/tabs/grades" @click="handleTabClick">
           <ion-icon :icon="statsChartOutline" />
           <ion-label>成绩</ion-label>
         </ion-tab-button>
 
-        <ion-tab-button tab="canvas" href="/tabs/canvas" @click="handleTabClick">
+        <ion-tab-button v-if="tabVisibility.canvas" tab="canvas" href="/tabs/canvas" @click="handleTabClick">
           <ion-icon :icon="clipboardOutline" />
           <ion-label>Canvas</ion-label>
         </ion-tab-button>
 
         <!-- 空教室是弹窗动作而非路由页，用普通按钮避免 Ionic 把它当选中 tab -->
-        <button type="button" class="classrooms-tab-btn" @click="openClassrooms">
+        <button v-if="tabVisibility.classrooms" type="button" class="classrooms-tab-btn" @click="openClassrooms">
           <ion-icon :icon="schoolOutline" />
           <ion-label>空教室</ion-label>
         </button>
 
-        <ion-tab-button tab="services" href="/tabs/services" @click="handleTabClick">
+        <ion-tab-button v-if="tabVisibility.services" tab="services" href="/tabs/services" @click="handleTabClick">
           <ion-icon :icon="gridOutline" />
           <ion-label>校园服务</ion-label>
         </ion-tab-button>
@@ -55,6 +55,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { App } from '@capacitor/app';
 import {
   IonTabBar,
@@ -91,8 +92,23 @@ import {
   recordAutoSyncSuccess,
 } from '@/services/autoSyncThrottle';
 import { logger } from '@/services/logger';
+import {
+  tabVisibilityState as tabVisibility,
+  loadTabVisibility,
+  resolveTabFallback,
+} from '@/services/tabVisibility';
 
 const authStore = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+// 底部选项卡自定义开关：恢复持久化显隐；当前所在选项卡被关掉时
+// 自动切到仍可见的第一个（全部关掉则去设置，设置常驻）。
+void loadTabVisibility();
+watch(tabVisibility, (visibility) => {
+  const fallback = resolveTabFallback(route.path, visibility);
+  if (fallback) void router.replace(fallback);
+});
 const showSyncToast = ref(false);
 const syncToastMessage = ref('');
 const syncToastColor = ref<'success' | 'warning' | 'danger'>('success');
