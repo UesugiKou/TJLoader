@@ -3,6 +3,7 @@ import { StorageService } from '@/services/storage';
 import { CampusSyncService } from '@/services/campusSync';
 import { parserRegistry } from '@/parsers';
 import type { Grade, GradesReportSummary, GradeSummary } from '@/types/campus';
+import { notifyGradeChanges } from '@/services/gradeChange';
 
 const CACHE_KEY_GRADES = 'cached_grades';
 const CACHE_KEY_GRADES_SUMMARY = 'cached_grades_summary';
@@ -168,6 +169,9 @@ export const useGradesStore = defineStore('grades', {
     },
 
     async applyParsedGrades(grades: Grade[], reportSummary?: GradesReportSummary) {
+      // 成绩新出提醒：写入前与旧缓存比对，新增/变更合并一条通知（首次同步不报）。
+      const oldCached = await StorageService.get<Grade[]>(CACHE_KEY_GRADES).catch(() => null);
+      void notifyGradeChanges(Array.isArray(oldCached) ? oldCached : [], grades);
       this.grades = grades;
       this.officialSummary = reportSummary?.overall ?? null;
 

@@ -111,7 +111,16 @@
               :class="{ active: seatAreaId === a.id }"
               @click="selectSeatArea(a)"
             >
-              {{ a.name }}（{{ a.free }}/{{ a.total }}）
+              {{ pinnedAreas.includes(a.id) ? '★ ' : '' }}{{ a.name }}（{{ a.free }}/{{ a.total }}）
+            </button>
+            <button
+              v-if="seatAreaId"
+              type="button"
+              class="f-chip"
+              :aria-pressed="pinnedAreas.includes(seatAreaId)"
+              @click="togglePinnedArea"
+            >
+              {{ pinnedAreas.includes(seatAreaId) ? '★ 已置顶' : '☆ 置顶此区域' }}
             </button>
           </div>
         </div>
@@ -367,6 +376,11 @@ import {
   type SeatMapImages,
   seatMapImageFor,
 } from '@/services/librarySpace';
+import {
+  getPinnedLibraryAreas,
+  togglePinnedLibraryArea,
+  sortFavoritesFirst,
+} from '@/services/favorites';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { clampSeatMapPan, zoomSeatMapAtPoint, type SeatMapPan } from '@/utils/seatMapZoom';
 import { NativeService, ImpactStyle } from '@/services/native';
@@ -554,8 +568,18 @@ const seatMapStyle = (s: SeatItem) => {
 const seatFloors = computed(() =>
   seatStorey.value.filter((f) => f.parentId === seatPremisesId.value)
 );
+const pinnedAreas = ref<string[]>([]);
+void getPinnedLibraryAreas().then((list) => (pinnedAreas.value = list));
+const togglePinnedArea = async () => {
+  if (!seatAreaId.value) return;
+  pinnedAreas.value = await togglePinnedLibraryArea(seatAreaId.value);
+};
 const seatAreas = computed(() =>
-  seatAreaAll.value.filter((a) => a.parentId === seatFloorId.value)
+  sortFavoritesFirst(
+    seatAreaAll.value.filter((a) => a.parentId === seatFloorId.value),
+    pinnedAreas.value,
+    (a) => a.id,
+  )
 );
 
 const campuses = computed(() => tree.value);

@@ -72,7 +72,7 @@ import {
   settingsOutline,
 } from 'ionicons/icons';
 import EmptyClassroomsModal from '@/components/campus/EmptyClassroomsModal.vue';
-import { NativeService, NotificationType } from '@/services/native';
+import { NativeService } from '@/services/native';
 import { useAuthStore } from '@/stores/auth';
 import { CampusSyncService } from '@/services/campusSync';
 import { CasLoginService } from '@/services/casLogin';
@@ -168,23 +168,17 @@ const runCampusSync = async (options: { skipSessionCheck?: boolean } = {}) => {
       return;
     }
 
+    // 通知收敛（Kou 2026-12-21）：同步成功/部分成功不弹提示，
+    // 只保留认证类错误（上方分支）与成绩新出汇总通知。
     if (res.errors.length === 0) {
       // 三模块全部成功才记成功时刻；部分成功/失败不更新，靠失败退避控制重试。
       await recordAutoSyncSuccess().catch(() => undefined);
       authStore.setAutoSyncState('done', '同步完成');
-      syncToastMessage.value = `已同步 ${res.scheduleCount} 条课表、${res.examsCount} 项考试、${res.gradesCount} 条成绩`;
-      syncToastColor.value = 'success';
-      await NativeService.notification(NotificationType.Success);
     } else if (res.scheduleCount > 0 || res.examsCount > 0 || res.gradesCount > 0) {
       authStore.setAutoSyncState('done', res.errors[0]);
-      syncToastMessage.value = `部分同步完成（课表 ${res.scheduleCount} 条，考试 ${res.examsCount} 项，成绩 ${res.gradesCount} 条）`;
-      syncToastColor.value = 'warning';
     } else {
       authStore.setAutoSyncState('error', res.errors[0]);
-      syncToastMessage.value = res.errors[0] || '自动同步未能获取数据，请确认已完成登录。';
-      syncToastColor.value = 'warning';
     }
-    showSyncToast.value = true;
   } finally {
     isSyncingNow.value = false;
   }
@@ -194,15 +188,15 @@ const runCampusSync = async (options: { skipSessionCheck?: boolean } = {}) => {
 const maybeAutoSync = async (trigger: string) => {
   if (!authStore.isLoggedIn || isSyncingNow.value || isAuthenticatingNow.value) return;
   if (!(await shouldAutoSyncNow().catch(() => true))) {
-    logger.info(`[同步/节流] ${trigger}：距上次成功同步未满 7 天或失败退避中，跳过自动同步`);
+    logger.info(`[同步/节流] ${trigger}：距上次成功同步未满 1 天或失败退避中，跳过自动同步`);
     return;
   }
-  logger.info(`[同步/自动] ${trigger}：距上次成功同步已满 7 天，刷新课表/考试/成绩`);
+  logger.info(`[同步/自动] ${trigger}：距上次成功同步已满 1 天，刷新课表/考试/成绩`);
   await runCampusSync();
 };
 
 /**
- * Canvas 作业追踪自动同步：6 小时节流（canvas.ts 内判定），静默执行，
+ * Canvas 作业追踪自动同步：日级节流（canvas.ts 内判定），静默执行，
  * 同步成功后截止提醒已在服务内重排；Electron 补触发已到时间的截止提醒。
  */
 const maybeCanvasAutoSync = async (trigger: string) => {
@@ -257,7 +251,7 @@ let resumeListener: Awaited<ReturnType<typeof App.addListener>> | null = null;
 onMounted(async () => {
   // 启动时先恢复日志记录开关（持久化），再自动登录，避免漏记启动时的登录诊断。
   await logger.restoreRecordingEnabled();
-  // 启动自动同步：已登录且不走自动登录流程时，按 7 天节流判定；
+  // 启动自动同步：已登录且不走自动登录流程时，按日级节流判定；
   // 需自动登录时，登录成功后的同步不受节流（startAutoLoginFlow 内直接执行）。
   const willAutoLogin =
     authStore.pendingAutoLogin ||
@@ -291,7 +285,7 @@ onMounted(async () => {
   // 回到前台时刷新同步（C 块替代方案）：iOS 后台定期同步不可靠
   //（BGAppRefreshTask 最多 30 秒、触发时间由系统决定、无保证），
   // 诚实可行的上限是前台同步为主 + 日历事件自带提醒。
-  // 2026-12-12 用户反馈同步太频繁：自动同步改为距上次成功满 7 天才执行（一周一次）、
+  // 2026-12-12 用户反馈同步太频繁：自动同步改为距上次成功满 1 天才执行（每天一次）、
   // 失败退避 30 分钟（autoSyncThrottle）；提醒续期是本地操作，不随同步节流。
   resumeListener = await App.addListener('resume', async () => {
     if (!authStore.isLoggedIn || isSyncingNow.value || isAuthenticatingNow.value) return;

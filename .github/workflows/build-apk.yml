@@ -53,7 +53,7 @@ jobs:
           for t in test:parser test:calendar test:catalog test:cas \
                    test:log-redaction test:electron-bridge test:electron-wiring \
                    test:node-http test:update test:credentials-backend \
-                   test:features test:look test:canvas test:tabs test:settings test:version-tools; do
+                   test:features test:look test:canvas test:tabs test:settings test:batch1 test:version-tools; do
             echo "== npm run $t"
             npm run -s "$t"
           done

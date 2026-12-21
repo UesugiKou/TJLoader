@@ -274,8 +274,8 @@ export function formatCanvasDue(dueAt: string | null, now: Date): string {
 
 /* ================= 同步节流（纯判定） ================= */
 
-/** 自动同步最小间隔：距上次成功满 6 小时（作业截止变化比课表频繁）。 */
-export const CANVAS_AUTO_SYNC_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** 自动同步最小间隔：距上次成功满 1 天（与全量同步统一日级，Kou 2026-12-21）。 */
+export const CANVAS_AUTO_SYNC_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** 自动同步失败退避：失败尝试后 30 分钟内不自动重试。 */
 export const CANVAS_AUTO_SYNC_FAILURE_BACKOFF_MS = 30 * 60 * 1000;
 
@@ -283,7 +283,7 @@ function validTimestamp(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** 现在是否应自动同步 Canvas（与课表 autoSyncThrottle 同语义，间隔 6 小时）。 */
+/** 现在是否应自动同步 Canvas（与课表 autoSyncThrottle 同语义，间隔 1 天）。 */
 export function shouldCanvasAutoSync(
   lastSuccessAt: number | null | undefined,
   lastAttemptAt: number | null | undefined,
@@ -614,7 +614,7 @@ export class CanvasService {
       StorageService.get<number>(LAST_ATTEMPT_KEY),
     ]);
     if (!shouldCanvasAutoSync(success, attempt)) {
-      logger.info(`[Canvas] ${trigger}：距上次成功同步未满 6 小时或失败退避中，跳过`);
+      logger.info(`[Canvas] ${trigger}：距上次成功同步未满 1 天或失败退避中，跳过`);
       return null;
     }
     logger.info(`[Canvas] ${trigger}：自动同步`);

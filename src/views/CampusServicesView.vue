@@ -91,6 +91,18 @@
           </ion-item>
         </ion-list>
 
+        <ion-list :inset="true" v-if="calendarItems.length">
+          <ion-item lines="none">
+            <ion-label class="service-label">
+              <h2 class="service-name">校历</h2>
+              <p class="service-desc" v-for="item in calendarItems.slice(0, 3)" :key="item.date + item.label">
+                {{ item.label }} {{ item.date }} · {{ item.daysLeft === 0 ? '今天' : `还有 ${item.daysLeft} 天` }}
+              </p>
+              <p class="service-domain">2026-2027 学年校历，以学校通知为准</p>
+            </ion-label>
+          </ion-item>
+        </ion-list>
+
         <ion-list-header>
           <ion-label>关键网址</ion-label>
           <ion-note class="section-note">外部浏览器打开</ion-note>
@@ -278,6 +290,7 @@ import { NativeService, ImpactStyle } from '@/services/native';
 import { openExternalUrl } from '@/services/externalBrowser';
 import { CAMPUS_KEY_LINKS, type CampusKeyLink } from '@/services/campusLinks';
 import LibrarySpaceModal from '@/components/campus/LibrarySpaceModal.vue';
+import { upcomingCalendarEvents } from '@/services/schoolCalendar';
 import {
   SOURCE_SYSTEM_SHORT_LABELS,
   getCatalogStats,
@@ -294,6 +307,7 @@ const isGuestRoute = computed(() => route.path.startsWith('/guest'));
 // 合并页分区：关键网址 / 服务目录。游客目录入口与旧 /tabs/catalog
 // 重定向带 section=catalog 时直达服务目录。
 const showLibrarySpace = ref(false);
+const calendarItems = computed(() => upcomingCalendarEvents());
 const section = ref<'links' | 'catalog'>(
   route.query.section === 'catalog' || isGuestRoute.value ? 'catalog' : 'links'
 );

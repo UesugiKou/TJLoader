@@ -57,7 +57,16 @@
               :aria-pressed="campusStore.selectedBuilding === opt.value"
               @click="selectBuilding(opt.value)"
             >
-              {{ opt.label }}
+              {{ favoriteBuildings.includes(opt.value) ? '★ ' : '' }}{{ opt.label }}
+            </button>
+            <button
+              v-if="campusStore.selectedBuilding !== 'all'"
+              type="button"
+              class="f-chip"
+              :aria-pressed="favoriteBuildings.includes(campusStore.selectedBuilding)"
+              @click="toggleFavorite"
+            >
+              {{ favoriteBuildings.includes(campusStore.selectedBuilding) ? '★ 已收藏' : '☆ 收藏此楼' }}
             </button>
           </div>
         </div>
@@ -239,6 +248,11 @@ import { currentWeekNumber } from '@/utils/nextClass';
 import { sortBuildingsByCampus, effectiveCampus } from '@/utils/classroomFilter';
 import { NativeService, ImpactStyle } from '@/services/native';
 import type { EmptyClassroom } from '@/types/campus';
+import {
+  getFavoriteBuildings,
+  toggleFavoriteBuilding,
+  sortFavoritesFirst,
+} from '@/services/favorites';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -251,6 +265,13 @@ const emit = defineEmits<{
 const campusStore = useCampusServiceStore();
 const scheduleStore = useScheduleStore();
 const filtersOpen = ref(true);
+const favoriteBuildings = ref<string[]>([]);
+void getFavoriteBuildings().then((list) => (favoriteBuildings.value = list));
+const toggleFavorite = async () => {
+  const building = campusStore.selectedBuilding;
+  if (!building || building === 'all') return;
+  favoriteBuildings.value = await toggleFavoriteBuilding(building);
+};
 
 const pageTotal = computed(
   () => campusStore.classrooms.find((c) => typeof c.pageTotal === 'number')?.pageTotal
@@ -280,8 +301,12 @@ const buildingOptions = computed(() => {
     set.add(campus);
     campusByBuilding.set(room.building, set);
   }
-  return sortBuildingsByCampus(
-    Array.from(campusByBuilding, ([building, campuses]) => ({ building, campuses }))
+  return sortFavoritesFirst(
+    sortBuildingsByCampus(
+      Array.from(campusByBuilding, ([building, campuses]) => ({ building, campuses }))
+    ),
+    favoriteBuildings.value,
+    (x) => x.building,
   ).map(({ building, campuses }) => ({
       value: building,
       label:

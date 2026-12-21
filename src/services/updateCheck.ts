@@ -79,6 +79,22 @@ export interface UpdateCheckResult {
 }
 
 const LAST_AUTO_CHECK_KEY = 'tjloader_update_last_auto_check';
+export const UPDATE_CHANNEL_PREF_KEY = 'update_channel_pref';
+
+export type UpdateChannelPref = 'stable' | 'preview';
+
+/** 用户选择的更新渠道；未选时跟随构建通道。 */
+export async function getUpdateChannelPref(): Promise<UpdateChannelPref> {
+  try {
+    const { value } = await Preferences.get({ key: UPDATE_CHANNEL_PREF_KEY });
+    if (value === 'stable' || value === 'preview') return value;
+  } catch { /* 忽略 */ }
+  return APP_CHANNEL;
+}
+
+export async function setUpdateChannelPref(channel: UpdateChannelPref): Promise<void> {
+  await Preferences.set({ key: UPDATE_CHANNEL_PREF_KEY, value: channel });
+}
 const AUTO_CHECK_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** 预览通道比较容差：清单构建时间晚于本机构建时间超过 60 秒才算有更新。 */
 const PREVIEW_UPDATE_TOLERANCE_MS = 60 * 1000;
@@ -205,7 +221,7 @@ export class UpdateCheckService {
   static async checkForUpdate(
     manifestUrl: string = UPDATE_MANIFEST_URL
   ): Promise<UpdateCheckResult> {
-    const channel = APP_CHANNEL;
+    const channel = await getUpdateChannelPref();
     if (channel === 'preview') {
       const manifest = await this.fetchManifest(manifestUrl);
       const current = APP_BUILD_TIME_MS

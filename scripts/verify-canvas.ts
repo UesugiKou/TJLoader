@@ -209,7 +209,7 @@ const t0 = NOW.getTime();
 check('从未同步应同步', shouldCanvasAutoSync(null, null, t0) === true);
 check('成功后 5 小时不自动同步', shouldCanvasAutoSync(t0 - 5 * 3600e3, null, t0) === false);
 check(
-  '成功后满 6 小时自动同步',
+  '成功后满 1 天自动同步',
   shouldCanvasAutoSync(t0 - CANVAS_AUTO_SYNC_MIN_INTERVAL_MS, null, t0) === true
 );
 check('失败后 30 分钟内退避', shouldCanvasAutoSync(null, t0 - 10 * 60e3, t0) === false);

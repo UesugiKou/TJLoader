@@ -639,26 +639,26 @@ async function testFeatures() {
   console.log('[节流] 自动同步 shouldAutoSync：');
   const t0 = new Date('2026-12-12T08:00:00').getTime();
   const DAY = 24 * 60 * 60 * 1000;
-  check('节流常量：最小间隔 7 天、失败退避 30 分钟',
-    AUTO_SYNC_MIN_INTERVAL_MS === 7 * DAY && AUTO_SYNC_FAILURE_BACKOFF_MS === 30 * 60 * 1000);
+  check('节流常量：最小间隔 1 天、失败退避 30 分钟',
+    AUTO_SYNC_MIN_INTERVAL_MS === DAY && AUTO_SYNC_FAILURE_BACKOFF_MS === 30 * 60 * 1000);
   check('从未同步 → 自动同步', shouldAutoSync(null, null, t0) === true);
   check('从未同步且无尝试记录（undefined）→ 自动同步',
     shouldAutoSync(undefined, undefined, t0) === true);
   check('成功后 1 小时 → 不自动同步', shouldAutoSync(t0 - 60 * 60 * 1000, null, t0) === false);
-  check('成功后 6 天 23 小时 → 不自动同步',
-    shouldAutoSync(t0 - (7 * DAY - 60 * 60 * 1000), null, t0) === false);
-  check('成功后满 7 天 → 自动同步', shouldAutoSync(t0 - 7 * DAY, null, t0) === true);
+  check('成功后 23 小时 → 不自动同步',
+    shouldAutoSync(t0 - (DAY - 60 * 60 * 1000), null, t0) === false);
+  check('成功后满 1 天 → 自动同步', shouldAutoSync(t0 - DAY, null, t0) === true);
   check('成功后 8 天 → 自动同步', shouldAutoSync(t0 - 8 * DAY, null, t0) === true);
   check('失败后 10 分钟（从未成功）→ 退避不重试',
     shouldAutoSync(null, t0 - 10 * 60 * 1000, t0) === false);
   check('失败后满 30 分钟（从未成功）→ 重试',
     shouldAutoSync(null, t0 - 30 * 60 * 1000, t0) === true);
-  check('成功已满 7 天但 10 分钟前失败 → 退避不重试',
+  check('成功已满 1 天但 10 分钟前失败 → 退避不重试',
     shouldAutoSync(t0 - 8 * DAY, t0 - 10 * 60 * 1000, t0) === false);
-  check('成功已满 7 天且失败已满 30 分钟 → 重试',
+  check('成功已满 1 天且失败已满 30 分钟 → 重试',
     shouldAutoSync(t0 - 8 * DAY, t0 - 31 * 60 * 1000, t0) === true);
-  check('成功尝试（尝试早于成功）不触发退避，7 天内仍不自动同步',
-    shouldAutoSync(t0 - DAY, t0 - DAY - 60 * 1000, t0) === false);
+  check('成功尝试（尝试早于成功）不触发退避，1 天内仍不自动同步',
+    shouldAutoSync(t0 - DAY + 60 * 60 * 1000, t0 - DAY, t0) === false);
   check('未来成功时间戳（时钟回拨）→ 不自动同步',
     shouldAutoSync(t0 + DAY, null, t0) === false);
   check('无效时间戳按从未同步处理', shouldAutoSync(0, Number.NaN, t0) === true);

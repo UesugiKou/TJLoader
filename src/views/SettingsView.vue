@@ -92,6 +92,18 @@
           </ion-item>
           <ion-item lines="none" class="log-toggle-item">
             <ion-label class="ion-text-wrap">
+              成绩新出提醒
+              <p>新成绩发布时合并一条通知</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="gradeNotifyEnabled"
+              @ionChange="onGradeNotifyToggle($event)"
+              aria-label="成绩新出提醒"
+            ></ion-toggle>
+          </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
               Canvas 截止提醒
               <p>截止前 1 天、3 小时，未提交时通知</p>
             </ion-label>
@@ -154,6 +166,22 @@
           >
             清除缓存
           </ion-button>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
+              偏好备份
+              <p>选项卡、提醒、主题等偏好导出为文本，不含凭据</p>
+            </ion-label>
+          </ion-item>
+          <ion-textarea
+            v-model="prefsBackupText"
+            :rows="3"
+            placeholder="导出后复制保存；导入时粘贴备份文本"
+            class="prefs-backup-text"
+          ></ion-textarea>
+          <div class="button-group">
+            <ion-button size="small" fill="outline" @click="exportPrefs">导出偏好</ion-button>
+            <ion-button size="small" fill="outline" @click="importPrefs">导入偏好</ion-button>
+          </div>
         </ion-card-content>
       </ion-card>
 
@@ -265,10 +293,14 @@
       <!-- 应用内更新检查（E 块）：按构建通道查官网清单，不走 GitHub API（仓库私有）。 -->
       <ion-card>
         <ion-card-header>
-          <ion-card-subtitle>发版通道：{{ updateChannelLabel }}</ion-card-subtitle>
+          <ion-card-subtitle>当前构建：{{ updateChannelLabel }}</ion-card-subtitle>
           <ion-card-title>检查更新</ion-card-title>
         </ion-card-header>
         <ion-card-content>
+          <ion-segment :value="updateChannelPref" @ionChange="onUpdateChannelChange($event)">
+            <ion-segment-button value="stable"><ion-label>稳定版</ion-label></ion-segment-button>
+            <ion-segment-button value="preview"><ion-label>Nightly</ion-label></ion-segment-button>
+          </ion-segment>
           <p class="diag-hint">{{ updateStatusText }}</p>
           <p v-if="updateResult?.belowMinVersion" class="diag-hint update-warn">
             当前版本过低，可能同步异常，建议更新。
@@ -376,6 +408,7 @@ import {
   IonSegment,
   IonSegmentButton,
   IonToast,
+  IonTextarea,
   alertController,
   onIonViewWillEnter,
 } from '@ionic/vue';
@@ -392,7 +425,16 @@ import { useAuthStore } from '@/stores/auth';
 import { CredentialsService } from '@/services/credentials';
 import { isDebugBuild } from '@/config/buildConfig';
 import { APP_DISPLAY_VERSION, APP_CHANNEL } from '@/config/appVersion';
-import { UpdateCheckService, type UpdateCheckResult } from '@/services/updateCheck';
+import {
+  UpdateCheckService,
+  getUpdateChannelPref,
+  setUpdateChannelPref,
+  type UpdateChannelPref,
+  type UpdateCheckResult,
+} from '@/services/updateCheck';
+import { getGradeNotifyEnabled, setGradeNotifyEnabled } from '@/services/gradeChange';
+import { exportPrefsBackupText, importPrefsBackupText } from '@/services/prefsBackup';
+import { initTheme } from '@/services/theme';
 import { CanvasService } from '@/services/canvas';
 import { ReminderService } from '@/services/reminderService';
 import { DndReminderService } from '@/services/dndReminder';
@@ -451,6 +493,40 @@ const savedUsername = computed(() => authStore.savedUsername);
 // 通道由分发来源注入（nightly 含 release 变体走预览，v* 标签版走稳定），与构建类型解耦。
 // 检查失败（无网络/清单异常）静默返回，不弹窗报错。
 const updateChecking = ref(false);
+const updateChannelPref = ref<UpdateChannelPref>(APP_CHANNEL);
+const onUpdateChannelChange = async (event: CustomEvent) => {
+  const value = (event.detail as { value?: string }).value as UpdateChannelPref;
+  if (value !== 'stable' && value !== 'preview') return;
+  updateChannelPref.value = value;
+  await setUpdateChannelPref(value);
+  updateResult.value = null;
+};
+const gradeNotifyEnabled = ref(true);
+const onGradeNotifyToggle = async (event: CustomEvent) => {
+  const enabled = Boolean((event.detail as { checked?: boolean }).checked);
+  gradeNotifyEnabled.value = enabled;
+  await setGradeNotifyEnabled(enabled);
+};
+const prefsBackupText = ref('');
+const exportPrefs = async () => {
+  prefsBackupText.value = await exportPrefsBackupText();
+  try {
+    await navigator.clipboard.writeText(prefsBackupText.value);
+    showSettingsToast('偏好备份已复制');
+  } catch {
+    showSettingsToast('偏好备份已生成，请手动复制');
+  }
+};
+const importPrefs = async () => {
+  const count = await importPrefsBackupText(prefsBackupText.value.trim());
+  if (!count) {
+    showSettingsToast('备份文本无效');
+    return;
+  }
+  await Promise.all([loadTabVisibility(), Promise.resolve(initTheme()), loadSettingsPrefs()]);
+  updateChannelPref.value = await getUpdateChannelPref();
+  showSettingsToast(`已导入 ${count} 项偏好`);
+};
 const updateResult = ref<UpdateCheckResult | null>(null);
 const updateChannelLabel = APP_CHANNEL === 'preview' ? '预览通道（Nightly）' : '稳定通道（正式版）';
 const updateStatusText = computed(() => {
@@ -673,13 +749,15 @@ const onThemeModeChange = async (event: CustomEvent) => {
 };
 
 const loadSettingsPrefs = async () => {
-  const [classOn, dndOn, canvasOn, dedicated, titles, overview] = await Promise.all([
+  const [classOn, dndOn, canvasOn, dedicated, titles, overview, gradeOn, channelPref] = await Promise.all([
     ReminderService.getEnabled(),
     DndReminderService.getEnabled(),
     CanvasService.getReminderEnabled(),
     CalendarSyncService.getUseDedicatedCalendar(),
     CalendarSyncService.getCalendarTitles(),
     getCacheOverview(),
+    getGradeNotifyEnabled(),
+    getUpdateChannelPref(),
   ]);
   classReminderEnabled.value = classOn;
   dndReminderEnabled.value = dndOn;
@@ -688,6 +766,8 @@ const loadSettingsPrefs = async () => {
   courseCalendarTitle.value = titles.courseTitle;
   examCalendarTitle.value = titles.examTitle;
   cacheOverview.value = overview;
+  gradeNotifyEnabled.value = gradeOn;
+  updateChannelPref.value = channelPref;
 };
 
 // 底部选项卡开关与排序：即时生效并持久化，重启保持；设置固定最后。
@@ -812,6 +892,13 @@ ion-list-header ion-label {
   color: var(--tj-text-secondary);
   font-size: 13px;
   text-align: right;
+}
+.prefs-backup-text {
+  border: 1px solid var(--tj-border, #ddd);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  margin-bottom: 8px;
 }
 .button-group {
   display: flex;

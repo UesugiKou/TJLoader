@@ -63,7 +63,7 @@ export const CACHE_MODULES: CacheModule[] = [
   },
 ];
 
-/** 自动同步节流时间戳：随缓存一并清，下次自动同步不受 7 天节流挡住。 */
+/** 自动同步节流时间戳：随缓存一并清，下次自动同步不受日级节流挡住。 */
 export const CACHE_THROTTLE_KEYS = ['auto_sync_last_success_at', 'auto_sync_last_attempt_at'];
 
 /** 清除缓存的全部键（白名单汇总，去重）。 */
