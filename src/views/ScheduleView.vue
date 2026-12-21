@@ -91,27 +91,9 @@
           </ion-card-content>
         </ion-card>
 
-        <!-- 时间表叠加：班车班次开关（默认关） -->
+        <!-- 班车班次在独立班车页浏览/选班置顶，课表页只留置顶卡片 -->
         <div class="overlay-bar">
-          <span>叠加班车班次</span>
-          <ion-toggle :checked="shuttleOverlay" @ionChange="onShuttleOverlayChange($event)" aria-label="叠加班车班次" />
           <ion-button size="small" fill="clear" @click="openEventEditor(null)">添加日程</ion-button>
-        </div>
-        <div v-if="shuttleOverlay" class="shuttle-overlay">
-          <div v-if="upcomingDepartures.length === 0" class="empty-day">
-            <ion-text color="medium">今日剩余班次已无</ion-text>
-          </div>
-          <button
-            v-for="dep in upcomingDepartures"
-            :key="`${dep.lineId}-${dep.directionLabel}-${dep.time}`"
-            type="button"
-            class="departure-row"
-            @click="pinDeparture(dep)"
-          >
-            <span class="dep-time">{{ dep.time }}</span>
-            <span class="dep-main">{{ dep.lineName }} · {{ dep.directionLabel }}</span>
-            <span class="dep-pin">置顶</span>
-          </button>
         </div>
 
         <!-- 若已有缓存数据但本次刷新解析失败，顶部展示可重试错误条（不丢失已渲染课表） -->
@@ -864,6 +846,7 @@ import {
   IonSelect,
   IonSelectOption,
   IonToast,
+  onIonViewWillEnter,
 } from '@ionic/vue';
 import {
   chevronBackOutline,
@@ -923,14 +906,9 @@ import {
   type CustomScheduleEventOccurrence,
 } from '@/services/customEvents';
 import {
-  departuresForDate,
-  getShuttleOverlayEnabled,
-  setShuttleOverlayEnabled,
   loadPinnedShuttle,
-  pinShuttle,
   clearPinnedShuttle,
   pinnedDepartureAt,
-  type ShuttleDeparture,
   type PinnedShuttle,
 } from '@/services/shuttle';
 import {
@@ -1359,11 +1337,10 @@ const getCoursesByDay = (day: number): Course[] => {
     .sort((a, b) => a.startSection - b.startSection);
 };
 
-/* ---------- 自定义日程 + 班车叠加/置顶（2026-12-21） ---------- */
+/* ---------- 自定义日程 + 班车置顶卡片（班次在独立班车页选，2026-12-21） ---------- */
 const customEvents = ref<CustomScheduleEvent[]>([]);
 const showEventEditor = ref(false);
 const editingEvent = ref<CustomScheduleEvent | null>(null);
-const shuttleOverlay = ref(false);
 const pinnedShuttle = ref<PinnedShuttle | null>(null);
 
 const weekRange = computed(() => {
@@ -1414,28 +1391,6 @@ const deleteCustomEvent = async (id: string) => {
   await saveCustomEvents(customEvents.value);
 };
 
-const upcomingDepartures = computed<ShuttleDeparture[]>(() => {
-  const nowMin = now.value.getHours() * 60 + now.value.getMinutes();
-  const seen = new Set<string>();
-  return departuresForDate(now.value)
-    .filter((d) => d.minutes >= nowMin)
-    .filter((d) => {
-      const key = `${d.lineId}|${d.directionLabel}`;
-      const count = [...seen].filter((k) => k === key).length;
-      seen.add(key);
-      return count < 2;
-    })
-    .slice(0, 30);
-});
-const onShuttleOverlayChange = async (ev: CustomEvent) => {
-  shuttleOverlay.value = !!ev.detail.checked;
-  await setShuttleOverlayEnabled(shuttleOverlay.value);
-};
-const pinDeparture = async (dep: ShuttleDeparture) => {
-  const pin: PinnedShuttle = { ...dep, date: toDateKey(now.value) };
-  pinnedShuttle.value = pin;
-  await pinShuttle(pin);
-};
 const unpinShuttle = async () => {
   pinnedShuttle.value = null;
   await clearPinnedShuttle();
@@ -1455,9 +1410,12 @@ watch(now, async () => {
 });
 void (async () => {
   customEvents.value = await loadCustomEvents();
-  shuttleOverlay.value = await getShuttleOverlayEnabled();
   pinnedShuttle.value = await loadPinnedShuttle();
 })();
+// 从班车页选班置顶回来时刷新置顶卡片。
+onIonViewWillEnter(async () => {
+  pinnedShuttle.value = await loadPinnedShuttle();
+});
 
 const changeWeek = async (delta: number) => {
   await NativeService.impact(ImpactStyle.Light);
@@ -2421,16 +2379,6 @@ const getUrgencyColor = (level: string): string => {
   padding: 4px 16px; font-size: 14px;
 }
 .overlay-bar ion-button { margin-left: auto; }
-.shuttle-overlay { padding: 0 16px 8px; }
-.departure-row {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  padding: 8px 4px; background: transparent; border: none;
-  border-bottom: 1px solid var(--ion-color-light-shade, #e0e0e0);
-  color: inherit; text-align: left; cursor: pointer; font-size: 14px;
-}
-.dep-time { font-weight: 600; min-width: 44px; }
-.dep-main { flex: 1; }
-.dep-pin { color: var(--ion-color-primary); }
 .pinned-row { display: flex; align-items: center; gap: 10px; }
 .pinned-main { flex: 1; }
 .pinned-title { font-weight: 600; }

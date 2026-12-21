@@ -445,7 +445,7 @@ export function todayTimes(direction: ShuttleDirection, now: Date = new Date()):
   return scheduleForDay(direction, now)?.times ?? [];
 }
 
-/* ---------- 时间表叠加与置顶班次（Kou 2026-12-21） ---------- */
+/* ---------- 班车班次与置顶（独立班车页选班，置顶卡在课表页，Kou 2026-12-21） ---------- */
 
 export interface ShuttleDeparture {
   lineId: string;
@@ -477,15 +477,6 @@ export function departuresForDate(date: Date): ShuttleDeparture[] {
   }
   out.sort((a, b) => a.minutes - b.minutes || a.lineName.localeCompare(b.lineName));
   return out;
-}
-
-/** 叠加显示开关（默认关，保持 stable 默认体验）。 */
-const OVERLAY_KEY = 'shuttle_overlay_enabled';
-export async function getShuttleOverlayEnabled(): Promise<boolean> {
-  return (await StorageService.get<boolean>(OVERLAY_KEY)) === true;
-}
-export async function setShuttleOverlayEnabled(enabled: boolean): Promise<void> {
-  await StorageService.set(OVERLAY_KEY, enabled);
 }
 
 export interface PinnedShuttle extends ShuttleDeparture {

@@ -94,9 +94,11 @@ check('置顶到时过期自动取消', isPinnedExpired(pin, new Date(2026, 11, 
 /* ---------- 接线 ---------- */
 const schedule = readFileSync(resolve('src/views/ScheduleView.vue'), 'utf8');
 check('课表页有添加日程入口与编辑器', schedule.includes('添加日程') && schedule.includes('custom-event-editor-modal'));
-check('课表页有班车叠加开关（默认关走服务）', schedule.includes('叠加班车班次') && schedule.includes('getShuttleOverlayEnabled'));
+check('课表页无班车叠加开关/班次列表', !schedule.includes('叠加班车班次') && !schedule.includes('upcomingDepartures'));
+const shuttleModal = readFileSync(resolve('src/components/campus/ShuttleModal.vue'), 'utf8');
+check('独立班车页可选班置顶', shuttleModal.includes('pinShuttle') && shuttleModal.includes('置顶到课表'));
 check('置顶卡片倒计时', schedule.includes('pinnedCountdown'));
 const shuttle = readFileSync(resolve('src/services/shuttle.ts'), 'utf8');
-check('叠加开关默认关', shuttle.includes("=== true"));
+check('班车服务无叠加开关残留', !shuttle.includes('OVERLAY_KEY'));
 
-console.log(`\n自定义日程/班车叠加验证通过：${passed} 条断言`);
+console.log(`\n自定义日程/班车置顶验证通过：${passed} 条断言`);

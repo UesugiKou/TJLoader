@@ -27,7 +27,19 @@
         </ion-card-content>
       </ion-card>
 
-      <p class="hint">数据 {{ SHUTTLE_DATA_VERSION }}，寒暑假另行安排，以学校通知为准。</p>
+      <p class="hint">数据 {{ SHUTTLE_DATA_VERSION }}，寒暑假另行安排，以学校通知为准。展开线路点班次可置顶到课表页（倒计时 + 提前 10 分钟提醒）。</p>
+
+      <ion-card v-if="pinned" class="qr-card">
+        <ion-card-content>
+          <div class="pinned-row">
+            <div class="pinned-main">
+              <p><strong>已置顶：{{ pinned.time }} {{ pinned.lineName }}</strong></p>
+              <p>{{ pinned.directionLabel }} · {{ pinned.from }}，在课表页顶部显示。</p>
+            </div>
+            <ion-button size="small" fill="clear" @click="unpin">取消置顶</ion-button>
+          </div>
+        </ion-card-content>
+      </ion-card>
 
       <!-- 班车预约小程序码（与上方公众号二维码分开） -->
       <ion-card class="qr-card">
@@ -66,7 +78,23 @@
                 <p class="note">{{ line.note }}</p>
                 <template v-for="dir in line.directions" :key="dir.label">
                   <p><strong>{{ dir.label }}</strong>（{{ dir.from }}）</p>
-                  <p class="times">{{ todayTimes(dir, now).join(' ') || '今日无班次' }}</p>
+                  <p v-if="todayTimes(dir, now).length === 0" class="times">今日无班次</p>
+                  <div v-else class="time-chips">
+                    <button
+                      v-for="t in todayTimes(dir, now)"
+                      :key="t"
+                      type="button"
+                      class="time-chip"
+                      :class="{
+                        past: isPast(t),
+                        pinned: isPinned(line.id, dir.label, t),
+                      }"
+                      :disabled="isPast(t)"
+                      @click="pinTime(line, dir, t)"
+                    >
+                      {{ t }}{{ isPinned(line.id, dir.label, t) ? ' · 已置顶' : '' }}
+                    </button>
+                  </div>
                 </template>
               </ion-label>
             </ion-item>
@@ -103,7 +131,18 @@ import {
   IonToast,
 } from '@ionic/vue';
 import { closeOutline, chevronDownOutline, chevronUpOutline } from 'ionicons/icons';
-import { SHUTTLE_LINES, SHUTTLE_DATA_VERSION, nextBus, todayTimes } from '@/services/shuttle';
+import {
+  SHUTTLE_LINES,
+  SHUTTLE_DATA_VERSION,
+  nextBus,
+  todayTimes,
+  loadPinnedShuttle,
+  pinShuttle,
+  clearPinnedShuttle,
+  type PinnedShuttle,
+  type ShuttleDirection,
+  type ShuttleLine,
+} from '@/services/shuttle';
 import { StorageService } from '@/services/storage';
 import { openExternalUrl } from '@/services/externalBrowser';
 import qrImage from '@/assets/baoziyue-qr.jpg';
@@ -122,9 +161,50 @@ const now = ref(new Date());
 const expandedId = ref('');
 const qrHintDismissed = ref(true);
 const showToast = ref(false);
+const pinned = ref<PinnedShuttle | null>(null);
 const toastMessage = ref('');
 
 const groups = computed(() => Array.from(new Set(SHUTTLE_LINES.map((l) => l.group))));
+
+function isPast(time: string): boolean {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m <= now.value.getHours() * 60 + now.value.getMinutes();
+}
+
+function isPinned(lineId: string, directionLabel: string, time: string): boolean {
+  return (
+    pinned.value?.lineId === lineId &&
+    pinned.value?.directionLabel === directionLabel &&
+    pinned.value?.time === time
+  );
+}
+
+/** 选班置顶到课表：持久化 + 提前 10 分钟提醒，到时课表页自动取消。 */
+async function pinTime(line: ShuttleLine, dir: ShuttleDirection, time: string) {
+  const [h, m] = time.split(':').map(Number);
+  const d = now.value;
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const pin: PinnedShuttle = {
+    lineId: line.id,
+    lineName: line.name,
+    directionLabel: dir.label,
+    from: dir.from,
+    time,
+    minutes: h * 60 + m,
+    date,
+  };
+  pinned.value = pin;
+  await pinShuttle(pin);
+  toastMessage.value = `已置顶 ${time} ${line.name} 到课表页`;
+  showToast.value = true;
+}
+
+async function unpin() {
+  pinned.value = null;
+  await clearPinnedShuttle();
+  toastMessage.value = '已取消置顶';
+  showToast.value = true;
+}
 
 function toggleLine(id: string) {
   expandedId.value = expandedId.value === id ? '' : id;
@@ -181,6 +261,7 @@ watch(
     if (!open) return;
     now.value = new Date();
     qrHintDismissed.value = (await StorageService.get<boolean>(QR_HINT_KEY)) === true;
+    pinned.value = await loadPinnedShuttle();
   },
 );
 </script>
@@ -214,5 +295,43 @@ watch(
 .times {
   line-height: 1.7;
   word-break: break-all;
+}
+.pinned-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pinned-main {
+  flex: 1;
+}
+.pinned-main p {
+  margin: 4px 0;
+  font-size: 14px;
+}
+.time-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.time-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--tj-border-subtle);
+  background: var(--tj-surface-subtle);
+  color: var(--tj-text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.time-chip.past {
+  opacity: 0.4;
+  cursor: default;
+}
+.time-chip.pinned {
+  background: var(--tj-primary-soft-bg);
+  color: var(--tj-primary-soft-text);
+  border-color: var(--tj-primary-soft-text);
+  font-weight: 600;
 }
 </style>
