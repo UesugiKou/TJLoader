@@ -1,0 +1,34 @@
+name: Cleanup old artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/cleanup-artifacts.yml"
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete artifacts older than 1 day
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cutoff=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          echo "Deleting artifacts created before $cutoff"
+          page=1
+          deleted=0
+          while :; do
+            ids=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100&page=$page" \
+              --jq ".artifacts[] | select(.created_at < \"$cutoff\") | .id")
+            [ -z "$ids" ] && break
+            for id in $ids; do
+              gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" && deleted=$((deleted+1))
+            done
+            # Deleted items shift pagination; always re-read page 1 until none old remain.
+            page=1
+          done
+          echo "Deleted $deleted artifacts"
