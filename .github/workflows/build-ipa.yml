@@ -245,7 +245,7 @@ jobs:
         with:
           name: tjloader-unsigned-ipas
           path: build-ipas/*
-          retention-days: 14
+          retention-days: 3
 
       # nightly 发布：创建幂等（与 APK 工作流竞态安全；说明由 APK 工作流维护，
       # 本工作流先创建时用简版说明，后续 APK 运行会覆盖为完整版）。

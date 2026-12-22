@@ -238,7 +238,7 @@ jobs:
         with:
           name: TJLoader-APKs
           path: build-apks/*
-          retention-days: 30
+          retention-days: 3
 
       # nightly 发布：创建幂等（与 IPA 工作流竞态安全），本工作流负责更新说明。
       - name: Publish Nightly Pre-Release
