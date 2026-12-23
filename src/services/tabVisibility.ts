@@ -152,7 +152,7 @@ export function resolveTabFallback(
 export const tabVisibilityState = ref<TabVisibility>(defaultTabVisibility());
 export const tabOrderState = ref<TabOrder>(defaultTabOrder());
 
-let loadPromise: Promise<TabVisibility> | null = null;
+let loadPromise: Promise<void> | null = null;
 
 /** 从持久化恢复开关与顺序（只读一次，后续走内存状态）。 */
 export function loadTabVisibility(): Promise<TabVisibility> {
