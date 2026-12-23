@@ -1,5 +1,11 @@
 <template>
-  <ion-modal :is-open="isOpen" @didDismiss="emit('dismiss')" class="shuttle-modal">
+  <ion-modal
+    :is-open="isOpen"
+    @didDismiss="emit('dismiss')"
+    class="shuttle-modal"
+    :breakpoints="sheet ? [0, 0.85, 1] : undefined"
+    :initial-breakpoint="sheet ? 0.85 : undefined"
+  >
     <ion-header>
       <ion-toolbar color="primary">
         <ion-buttons slot="start">
@@ -184,7 +190,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
-const props = defineProps<{ isOpen: boolean }>();
+const props = defineProps<{ isOpen: boolean; sheet?: boolean }>();
 const emit = defineEmits<{ (e: 'dismiss'): void }>();
 
 const QR_HINT_KEY = 'shuttle_qr_hint_dismissed';

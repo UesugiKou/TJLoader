@@ -168,4 +168,11 @@ check('班车原文链接', shuttleModal.includes('mp.weixin.qq.com/s/DmQemIbf99
 const links = read('src/services/campusLinks.ts');
 check('zzfw 深链修正', links.includes('wec-self-print-app-console/mobile.html'));
 
+check('课表页班车/日程/周次为页内弹层（sheet）',
+  read('src/views/ScheduleView.vue').includes('sheet @dismiss="onShuttleDismiss"') &&
+  shuttleModal.includes('sheet?: boolean') &&
+  read('src/components/schedule/CustomEventEditorModal.vue').includes(':initial-breakpoint="0.92"') &&
+  read('src/views/ScheduleView.vue').includes('class="week-picker-modal"'));
+check('校园服务班车入口保持整页', !campus.includes('sheet @dismiss'));
+
 console.log(`\nbatch2 全部 ${passed} 条断言通过`);

@@ -436,7 +436,13 @@
       </div>
 
       <!-- ====================== 快速换周弹窗 ====================== -->
-      <ion-modal :is-open="showWeekPicker" @didDismiss="showWeekPicker = false" class="week-picker-modal">
+      <ion-modal
+        :is-open="showWeekPicker"
+        @didDismiss="showWeekPicker = false"
+        :breakpoints="[0, 0.55, 0.85]"
+        :initial-breakpoint="0.55"
+        class="week-picker-modal"
+      >
         <ion-header>
           <ion-toolbar color="primary">
             <ion-title>选择周次</ion-title>
@@ -826,7 +832,7 @@
         @didDismiss="showToast = false"
       ></ion-toast>
     </ion-content>
-  <shuttle-modal :is-open="showShuttle" @dismiss="onShuttleDismiss" />
+  <shuttle-modal :is-open="showShuttle" sheet @dismiss="onShuttleDismiss" />
   <custom-event-editor-modal
         :is-open="showEventEditor"
         :event="editingEvent"

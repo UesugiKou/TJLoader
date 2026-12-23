@@ -1,5 +1,11 @@
 <template>
-  <ion-modal :is-open="isOpen" @didDismiss="emit('dismiss')" class="custom-event-modal">
+  <ion-modal
+    :is-open="isOpen"
+    @didDismiss="emit('dismiss')"
+    :breakpoints="[0, 0.92, 1]"
+    :initial-breakpoint="0.92"
+    class="custom-event-modal"
+  >
     <ion-header>
       <ion-toolbar color="primary">
         <ion-buttons slot="start">
