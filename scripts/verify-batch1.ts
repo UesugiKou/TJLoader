@@ -99,6 +99,6 @@ check('空教室收藏接线', classrooms.includes('toggleFavoriteBuilding'));
 const library = read('src/components/campus/LibrarySpaceModal.vue');
 check('图书馆置顶接线', library.includes('togglePinnedLibraryArea'));
 const campus = read('src/views/CampusServicesView.vue');
-check('校园服务校历卡', campus.includes('upcomingCalendarEvents'));
+check('校园服务校历卡', campus.includes('SchoolCalendarCard') && read('src/components/SchoolCalendarCard.vue').includes('upcomingCalendarEvents'));
 
 console.log(`\nbatch1 全部 ${passed} 条断言通过`);
