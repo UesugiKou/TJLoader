@@ -170,6 +170,7 @@
                   :class="{ 'today-header': isToday(day) }"
                 >
                   <div class="day-text">周{{ dayName(day) }}</div>
+                  <div class="day-date">{{ headerDateLabel(day) }}</div>
                   <div v-if="isToday(day)" class="today-dot">今日</div>
                 </div>
               </div>
@@ -411,8 +412,8 @@
                     <span class="cell-label">考试时间：</span>
                     <span class="cell-value time-val">
                       {{ exam.date }}
+                      <template v-if="examWeekdayLabel(exam)"> {{ examWeekdayLabel(exam) }}</template>
                       <template v-if="exam.week"> 第{{ exam.week }}周</template>
-                      <template v-if="exam.weekdayText"> {{ exam.weekdayText }}</template>
                       <template v-if="exam.startTime && exam.endTime"> {{ exam.startTime }} - {{ exam.endTime }}</template>
                     </span>
                   </div>
@@ -949,6 +950,8 @@ import {
   currentTimeLineTopPercent,
   defaultDisplayedDay,
   isTodayInDisplayedWeek,
+  dateLabelOfTermWeekDay,
+  weekdayLabelOfDate,
   shiftDisplayedDay,
 } from '@/utils/nextClass';
 
@@ -1328,6 +1331,13 @@ const toggleViewMode = () => {
   viewMode.value = viewMode.value === 'grid' ? 'list' : 'grid';
   if (viewMode.value === 'list') resetListDayToDefault();
 };
+
+/** 网格表头日期：按所选周次计算几月几日。 */
+const headerDateLabel = (day: number): string =>
+  dateLabelOfTermWeekDay(scheduleStore.termStartDate, scheduleStore.currentWeek, day);
+/** 考试周几：优先服务端文本，缺失时由日期推算。 */
+const examWeekdayLabel = (exam: { date?: string; weekdayText?: string }): string =>
+  exam.weekdayText || weekdayLabelOfDate(exam.date);
 
 const dayName = (day: number) => {
   const names = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -2411,6 +2421,7 @@ const getUrgencyColor = (level: string): string => {
 /* ===== 2026-12-12 全 App UI 巡检修复（课表页） ===== */
 /* 表头：今日徽标绝对定位，不撑高整行、不错位 */
 .grid-header-cell { position: relative; padding-bottom: 14px; }
+.day-date { font-size: 10px; font-weight: 400; color: var(--tj-text-secondary); line-height: 1.3; }
 .today-dot {
   position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);
   font-size: 9px; line-height: 1.2; padding: 0 4px; white-space: nowrap;

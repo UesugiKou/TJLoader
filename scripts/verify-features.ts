@@ -14,6 +14,8 @@ import {
   currentWeekNumber,
   defaultDisplayWeek,
   isTodayInDisplayedWeek,
+  dateLabelOfTermWeekDay,
+  weekdayLabelOfDate,
   currentTimeLineTopPercent,
   dayLabelFor,
   formatMinutes,
@@ -1031,4 +1033,6 @@ async function testFeatures() {
 testFeatures().catch((err) => {
   console.error('❌ 测试失败:', err);
   process.exit(1);
-});
+});check('表头日期按周次计算', dateLabelOfTermWeekDay(TERM_START, 1, 1) === '9月14日' && dateLabelOfTermWeekDay(TERM_START, 16, 1) === '12月28日' && dateLabelOfTermWeekDay(TERM_START, 16, 7) === '1月3日');
+check('考试日期推算周几', weekdayLabelOfDate('2026-12-28') === '周一' && weekdayLabelOfDate('2027-01-03') === '周日' && weekdayLabelOfDate('') === '');
+

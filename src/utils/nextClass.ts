@@ -259,3 +259,27 @@ export function courseTimeRange(
   if (course.startTime && course.endTime) return `${course.startTime}–${course.endTime}`;
   return sectionTimeRange(course.startSection, course.endSection);
 }
+
+/** 所选周次某天的日期标签：学期第 1 周周一 + (week-1)*7 + (day-1) → 'M月D日'，无效返回 ''。 */
+export function dateLabelOfTermWeekDay(
+  termStartDate: string | Date,
+  week: number,
+  dayOfWeek: number,
+): string {
+  const start =
+    typeof termStartDate === 'string'
+      ? new Date(termStartDate + 'T00:00:00')
+      : new Date(termStartDate);
+  if (isNaN(start.getTime()) || week < 1 || dayOfWeek < 1 || dayOfWeek > 7) return '';
+  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (week - 1) * 7 + (dayOfWeek - 1));
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+/** 由日期文本（YYYY-MM-DD 开头）推算周几标签 '周一'…'周日'，无法解析返回 ''。 */
+export function weekdayLabelOfDate(dateText: string | undefined | null): string {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec((dateText ?? '').trim());
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (isNaN(d.getTime())) return '';
+  return '周' + '日一二三四五六'[d.getDay()];
+}
