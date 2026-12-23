@@ -92,6 +92,8 @@
           </ion-card-content>
         </ion-card>
 
+        <school-calendar-card v-if="calendarPrefs.visible && calendarPrefs.placement === 'schedule'" />
+
         <!-- 班车班次在独立班车页浏览/选班置顶，课表页只留置顶卡片 -->
         <div class="overlay-bar">
           <ion-button size="small" fill="outline" @click="showShuttle = true">查看班车</ion-button>
@@ -929,6 +931,8 @@ import CacheAgeLabel from '@/components/common/CacheAgeLabel.vue';
 import NextClassCard from '@/components/schedule/NextClassCard.vue';
 import CustomEventEditorModal from '@/components/schedule/CustomEventEditorModal.vue';
 import ShuttleModal from '@/components/campus/ShuttleModal.vue';
+import SchoolCalendarCard from '@/components/SchoolCalendarCard.vue';
+import { calendarCardPrefsState as calendarPrefs, loadCalendarCardPrefs } from '@/services/schoolCalendar';
 import {
   loadCustomEvents,
   saveCustomEvents,
@@ -1472,6 +1476,7 @@ void (async () => {
 })();
 // 从班车页选班置顶回来时刷新置顶卡片。
 onIonViewWillEnter(async () => {
+  void loadCalendarCardPrefs();
   pinnedShuttle.value = await loadPinnedShuttle();
   customEvents.value = await loadCustomEvents();
 });

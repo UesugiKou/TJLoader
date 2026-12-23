@@ -175,4 +175,15 @@ check('课表页班车/日程/周次为页内弹层（sheet）',
   read('src/views/ScheduleView.vue').includes('class="week-picker-modal"'));
 check('校园服务班车入口保持整页', !campus.includes('sheet @dismiss'));
 
+check('专业排名已从应用移除',
+  !read('src/components/campus/AcademicModal.vue').includes('专业排名') &&
+  !read('src/views/GradesView.vue').includes('专业排名'));
+check('培养方案 PDF 下载接线',
+  read('src/services/academic.ts').includes('exportCultureSchemePdf') &&
+  read('src/components/campus/AcademicModal.vue').includes('下载培养方案 PDF'));
+check('校历卡片组件与位置偏好',
+  read('src/views/CampusServicesView.vue').includes("placement === 'services'") &&
+  read('src/views/ScheduleView.vue').includes("placement === 'schedule'") &&
+  read('src/services/schoolCalendar.ts').includes('normalizeCalendarCardPrefs'));
+
 console.log(`\nbatch2 全部 ${passed} 条断言通过`);

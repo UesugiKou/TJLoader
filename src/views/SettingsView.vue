@@ -198,6 +198,29 @@
           <ion-item lines="none" button detail @click="router.push('/tabs/services')">
             <ion-label>校园服务</ion-label>
           </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-label class="ion-text-wrap">
+              显示校历
+              <p>校历倒计时卡片</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              :checked="calendarPrefs.visible"
+              @ionChange="onCalendarVisibleToggle($event)"
+              aria-label="显示校历"
+            ></ion-toggle>
+          </ion-item>
+          <ion-item v-if="calendarPrefs.visible" lines="none" class="log-toggle-item">
+            <ion-label>校历位置</ion-label>
+          </ion-item>
+          <ion-segment
+            v-if="calendarPrefs.visible"
+            :value="calendarPrefs.placement"
+            @ionChange="onCalendarPlacementChange($event)"
+          >
+            <ion-segment-button value="services"><ion-label>校园服务页</ion-label></ion-segment-button>
+            <ion-segment-button value="schedule"><ion-label>课表页</ion-label></ion-segment-button>
+          </ion-segment>
         </ion-card-content>
       </ion-card>
 
@@ -527,6 +550,12 @@ import {
 } from '@/services/tabVisibility';
 import { openExternalUrl } from '@/services/externalBrowser';
 import baoziQrImage from '@/assets/baoziyue-qr.jpg';
+import {
+  calendarCardPrefsState as calendarPrefs,
+  loadCalendarCardPrefs,
+  setCalendarCardPrefs,
+  type CalendarCardPlacement,
+} from '@/services/schoolCalendar';
 import { logger } from '@/services/logger';
 import { exportRunLog } from '@/services/logExport';
 import {
@@ -702,6 +731,13 @@ const examCalendarTitle = ref('TJLoader 考试');
 const cacheOverview = ref<CacheOverviewItem[]>([]);
 const baoziHintEnabled = ref(true);
 const baoziMenuOpen = ref(false);
+const onCalendarVisibleToggle = async (event: CustomEvent) => {
+  await setCalendarCardPrefs({ visible: Boolean((event.detail as { checked?: boolean }).checked) });
+};
+const onCalendarPlacementChange = async (event: CustomEvent) => {
+  const value = (event.detail as { value?: string }).value as CalendarCardPlacement;
+  if (value === 'services' || value === 'schedule') await setCalendarCardPrefs({ placement: value });
+};
 const openBaoziArticle = async () => {
   await openExternalUrl('https://mp.weixin.qq.com/s/DmQemIbf995hr13fmhIlnQ');
 };
@@ -866,6 +902,7 @@ onIonViewWillEnter(async () => {
   // 导出弹窗里改过开关/日历名后回来，重新读取保持两处一致。
   void loadSettingsPrefs();
   baoziHintEnabled.value = (await StorageService.get<boolean>('shuttle_qr_hint_dismissed')) !== true;
+  void loadCalendarCardPrefs();
 });
 
 onMounted(async () => {

@@ -92,4 +92,6 @@ check('开源与版本为同款折叠卡片且在检查更新/特别鸣谢之后
   settings.indexOf('开源与版本') > settings.indexOf('特别鸣谢') &&
   settings.indexOf('特别鸣谢') > settings.indexOf('检查更新'));
 
+check('设置校历开关与位置', settings.includes('显示校历') && settings.includes('校历位置') && settings.includes('setCalendarCardPrefs'));
+
 console.log(`\n设置页落地验证通过：${passed} 条断言`);

@@ -34,6 +34,8 @@ export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
    * 校验应凭 Cookie 会话本身，缓存的 sessionid 可能已过期，带上它可能让
    * 服务端直接 401，把“API 会话过期”误判成“Cookie 会话失效”） */
   skipApiSession?: boolean;
+  /** 'arraybuffer' 时 data 为 base64 字符串（二进制下载，如 PDF）。 */
+  responseType?: 'arraybuffer';
 }
 
 export type HttpErrorCode =
@@ -573,6 +575,7 @@ export class HttpClient {
         readTimeout,
         connectTimeout,
         disableRedirects: options.disableRedirects,
+        ...(options.responseType ? { responseType: options.responseType } : {}),
       };
 
       try {
@@ -701,7 +704,15 @@ export class HttpClient {
 
     let responseData: any;
     const contentType = response.headers.get('content-type') || '';
-    const rawText = await response.text();
+    if (options.responseType === 'arraybuffer') {
+      const buf = new Uint8Array(await response.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < buf.length; i += 0x8000) {
+        binary += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      }
+      responseData = btoa(binary);
+    }
+    const rawText = options.responseType === 'arraybuffer' ? '' : await response.text();
     if (contentType.includes('application/json')) {
       if (!rawText.trim()) {
         responseData = null;
@@ -717,7 +728,7 @@ export class HttpClient {
           );
         }
       }
-    } else {
+    } else if (options.responseType !== 'arraybuffer') {
       responseData = rawText;
     }
 

@@ -376,6 +376,7 @@ export interface SchemeProgressItem {
 }
 
 export interface SchemeInfo {
+  schemeId: string;
   schemeName: string;
   grade: string;
   major: string;
@@ -409,7 +410,55 @@ export function computeSchemeProgress(
   }));
 }
 
+/** 绑定方案 id：字段名各版本不一，按候选顺序取第一个非空。 */
+export function extractSchemeId(scheme: any): string {
+  const candidates = [
+    scheme?.cultureSchemeId, scheme?.schemeId, scheme?.bclCultureSchemeId,
+    scheme?.cultureScheme?.id, scheme?.scheme?.id, scheme?.id,
+  ];
+  for (const c of candidates) {
+    const v = str(c).trim();
+    if (v) return v;
+  }
+  return '';
+}
+
 export class SchemeService {
+  /**
+   * 下载绑定培养方案 PDF（exportCultureSchemePdf，token 走 query x-token）。
+   * 返回 base64；校验 %PDF 魔数，失败抛中文错误。
+   */
+  static async downloadSchemePdf(schemeId: string): Promise<string> {
+    await TongjiApiSession.ensureApiSession();
+    const id = schemeId || extractSchemeId(
+      unwrap((await apiGet('/api/cultureservice/bclStudentCultureRel/queryStudentCultureScheme', {
+        stuid: TongjiApiSession.getUid() ?? '',
+      })).data)?.[0],
+    );
+    if (!id) throw new Error('未获取到培养方案标识，无法下载');
+    const fetchPdf = () => HttpClient.request<string>(
+      `${BASE}/api/cultureservice/bclCultureScheme/exportCultureSchemePdf`,
+      {
+        method: 'GET',
+        params: { id, 'x-token': TongjiApiSession.getSessionId() ?? '', language: 'cn' },
+        responseType: 'arraybuffer',
+        timeout: 60000,
+      },
+    );
+    let res = await fetchPdf();
+    if (res.status === 401) {
+      await TongjiApiSession.clear();
+      await TongjiApiSession.ensureApiSession();
+      res = await fetchPdf();
+    }
+    const base64 = typeof res.data === 'string' ? res.data : '';
+    // %PDF 的 base64 前缀为 JVBERi
+    if (res.status !== 200 || !base64.startsWith('JVBERi')) {
+      throw new Error(`培养方案 PDF 下载失败（${res.status}）`);
+    }
+    return base64;
+  }
+
   static async fetchScheme(): Promise<SchemeInfo> {
     await TongjiApiSession.ensureApiSession();
     const uid = TongjiApiSession.getUid();
@@ -445,6 +494,7 @@ export class SchemeService {
       // 进度估算失败不阻断方案基本信息展示
     }
     return {
+      schemeId: extractSchemeId(scheme),
       schemeName: str(scheme?.schemeName ?? scheme?.name ?? scheme?.cultureSchemeName),
       grade: str(scheme?.grade),
       major: str(scheme?.major ?? scheme?.majorName ?? scheme?.faculty),

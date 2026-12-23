@@ -90,13 +90,13 @@
           </ion-card-content>
         </ion-card>
 
-        <!-- 教务查询入口（劳动学时/培养方案/选课只读/专业排名，不依赖校园服务页） -->
+        <!-- 教务查询入口（劳动学时/培养方案/选课只读，不依赖校园服务页） -->
         <ion-card class="academic-entry-card">
           <ion-card-content>
             <ion-item lines="none" button detail @click="showAcademic = true">
               <ion-label>
                 教务查询
-                <p>劳动学时、培养方案进度、选课追踪、专业排名</p>
+                <p>劳动学时、培养方案进度、选课追踪</p>
               </ion-label>
             </ion-item>
           </ion-card-content>

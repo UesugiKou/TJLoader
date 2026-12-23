@@ -4,6 +4,9 @@
  * 日期为教学周推算的学期节点，界面注明以学校通知为准。
  */
 
+import { ref } from 'vue';
+import { StorageService } from './storage';
+
 export interface SchoolCalendarEvent {
   /** YYYY-MM-DD */
   date: string;
@@ -49,4 +52,32 @@ export function upcomingCalendarEvents(
 /** 最近的假期倒计时（无则 null）。 */
 export function nextHolidayCountdown(now: Date = new Date()): CountdownItem | null {
   return upcomingCalendarEvents(now).find((e) => e.kind === 'holiday') ?? null;
+}
+
+/* ---------- 校历卡片显示偏好（设置页开关与位置，默认校园服务页显示） ---------- */
+export type CalendarCardPlacement = 'services' | 'schedule';
+export interface CalendarCardPrefs { visible: boolean; placement: CalendarCardPlacement }
+export const CALENDAR_CARD_PREFS_KEY = 'calendar_card_prefs';
+export function normalizeCalendarCardPrefs(raw: unknown): CalendarCardPrefs {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    visible: r.visible !== false,
+    placement: r.placement === 'schedule' ? 'schedule' : 'services',
+  };
+}
+export const calendarCardPrefsState = ref<CalendarCardPrefs>(normalizeCalendarCardPrefs(null));
+let calendarPrefsLoaded = false;
+export async function loadCalendarCardPrefs(): Promise<CalendarCardPrefs> {
+  if (!calendarPrefsLoaded) {
+    calendarPrefsLoaded = true;
+    calendarCardPrefsState.value = normalizeCalendarCardPrefs(
+      await StorageService.get<unknown>(CALENDAR_CARD_PREFS_KEY).catch(() => null),
+    );
+  }
+  return calendarCardPrefsState.value;
+}
+export async function setCalendarCardPrefs(patch: Partial<CalendarCardPrefs>): Promise<void> {
+  await loadCalendarCardPrefs();
+  calendarCardPrefsState.value = normalizeCalendarCardPrefs({ ...calendarCardPrefsState.value, ...patch });
+  await StorageService.set(CALENDAR_CARD_PREFS_KEY, calendarCardPrefsState.value).catch(() => undefined);
 }

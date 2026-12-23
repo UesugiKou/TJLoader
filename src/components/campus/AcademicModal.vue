@@ -19,7 +19,6 @@
           <ion-segment-button value="election"><ion-label>选课</ion-label></ion-segment-button>
           <ion-segment-button value="scheme"><ion-label>培养方案</ion-label></ion-segment-button>
           <ion-segment-button value="labour"><ion-label>劳动学时</ion-label></ion-segment-button>
-          <ion-segment-button value="ranking"><ion-label>专业排名</ion-label></ion-segment-button>
         </ion-segment>
       </ion-toolbar>
     </ion-header>
@@ -74,6 +73,9 @@
               </ion-label>
             </ion-item>
           </ion-list>
+          <ion-button expand="block" fill="outline" :disabled="downloadingPdf" @click="downloadSchemePdf">
+            {{ downloadingPdf ? '下载中…' : '下载培养方案 PDF' }}
+          </ion-button>
           <p class="hint">按方案课程与已通过成绩估算，仅供参考，以教务口径为准；认定类课程可能不在成绩行内。</p>
         </template>
       </template>
@@ -104,21 +106,6 @@
         </ion-list>
       </template>
 
-      <!-- 专业排名 -->
-      <template v-else-if="segment === 'ranking'">
-        <ion-list :inset="true">
-          <ion-item lines="none">
-            <ion-label class="ion-text-wrap">
-              <h3>暂无法在应用内查询</h3>
-              <p>
-                自助服务系统（zzfw）的「本科生学籍专业排名」报表尚未对学生启用；
-                正式排名证明需联系学院教务科/学工办开具。学校启用后这里会接入。
-              </p>
-            </ion-label>
-          </ion-item>
-        </ion-list>
-        <ion-button expand="block" fill="outline" @click="openZzfw">打开自助服务系统</ion-button>
-      </template>
 
     </ion-content>
   </ion-modal>
@@ -145,6 +132,9 @@ import {
   IonProgressBar,
 } from '@ionic/vue';
 import { closeOutline, refreshOutline } from 'ionicons/icons';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import {
   ElectionService,
   SchemeService,
@@ -153,12 +143,11 @@ import {
   type SchemeInfo,
   type LabourHours,
 } from '@/services/academic';
-import { openExternalUrl } from '@/services/externalBrowser';
 
 const props = defineProps<{ isOpen: boolean }>();
 const emit = defineEmits<{ (e: 'dismiss'): void }>();
 
-type Segment = 'election' | 'scheme' | 'labour' | 'ranking';
+type Segment = 'election' | 'scheme' | 'labour';
 const segment = ref<Segment>('election');
 const loading = ref(false);
 const error = ref('');
@@ -167,6 +156,33 @@ const election = ref<ElectionSnapshot | null>(null);
 
 const scheme = ref<SchemeInfo | null>(null);
 const labour = ref<LabourHours | null>(null);
+const downloadingPdf = ref(false);
+
+async function downloadSchemePdf() {
+  if (downloadingPdf.value) return;
+  downloadingPdf.value = true;
+  error.value = '';
+  try {
+    const base64 = await SchemeService.downloadSchemePdf(scheme.value?.schemeId ?? '');
+    const name = `${scheme.value?.schemeName || '培养方案'}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+    if (Capacitor.isNativePlatform()) {
+      const saved = await Filesystem.writeFile({ path: name, data: base64, directory: Directory.Cache });
+      await Share.share({ title: name, url: saved.uri, dialogTitle: '保存培养方案 PDF' });
+    } else {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    downloadingPdf.value = false;
+  }
+}
 
 async function run<T>(fn: () => Promise<T>): Promise<T | null> {
   loading.value = true;
@@ -218,9 +234,6 @@ function onSegmentChange(event: CustomEvent) {
   loadCurrent();
 }
 
-async function openZzfw() {
-  await openExternalUrl('https://zzfw.tongji.edu.cn/wec-self-print-app-console/mobile.html');
-}
 
 watch(
   () => props.isOpen,
