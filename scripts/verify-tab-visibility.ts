@@ -15,6 +15,8 @@ import {
   isTabVisible,
   firstVisibleTabPath,
   resolveTabFallback,
+  loadTabVisibility,
+  setTabVisible,
 } from '../src/services/tabVisibility';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -184,5 +186,15 @@ check('路由守卫回退隐藏项', router.includes('resolveTabFallback(to.path
 check('入口按排序落到第一个可见项', router.includes('firstVisibleTabPath(tabVisibility, tabOrderState.value)'));
 const auth = read('src/stores/auth.ts');
 check('退出登录保留选项卡偏好', auth.includes('TAB_VISIBILITY_KEY'));
+
+/* ---------- 关→开后守卫读新状态（2026-12-23 真机回归） ---------- */
+await setTabVisible('grades', false);
+check('关后守卫回退成绩页', resolveTabFallback('/tabs/grades', await loadTabVisibility()) !== null);
+await setTabVisible('grades', true);
+check('重开后守卫放行成绩页', resolveTabFallback('/tabs/grades', await loadTabVisibility()) === null);
+await setTabVisible('classrooms', false);
+await setTabVisible('classrooms', true);
+check('重开后守卫放行空教室页', resolveTabFallback('/tabs/classrooms', await loadTabVisibility()) === null);
+check('守卫读当前内存状态', router.includes('const tabVisibility = tabVisibilityState.value'));
 
 console.log(`\n全部 ${passed} 条断言通过`);

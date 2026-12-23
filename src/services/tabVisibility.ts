@@ -161,11 +161,12 @@ export function loadTabVisibility(): Promise<TabVisibility> {
       .then((raw) => {
         tabVisibilityState.value = normalizeTabVisibility(raw);
         tabOrderState.value = normalizeTabOrder(raw);
-        return tabVisibilityState.value;
       })
-      .catch(() => tabVisibilityState.value);
+      .catch(() => undefined);
   }
-  return loadPromise;
+  // 必须返回当前内存状态：setTabVisible 会替换状态对象，
+  // 若返回首次加载的旧对象，关→开后路由守卫仍按旧值回退（2026-12-23 真机）。
+  return loadPromise.then(() => tabVisibilityState.value);
 }
 
 /** 当前偏好的持久化形态（退出登录保留时也用它）。 */
