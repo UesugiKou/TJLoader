@@ -81,4 +81,15 @@ check('深色变量挂 tj-theme-dark 类', variables.includes(':root.tj-theme-da
 check('深色变量不再直接跟随媒体查询', !variables.includes('@media (prefers-color-scheme: dark)'));
 check('登出保留主题偏好', auth.includes('themeModeSnapshot'));
 
+/* ---------- 特别鸣谢 / 开源与版本位置（2026-12-23） ---------- */
+check('特别鸣谢分组含包子曰二级菜单与二维码',
+  settings.includes('特别鸣谢') && settings.includes('baoziMenuOpen') &&
+  settings.includes('baoziyue-qr') && settings.includes('重新开启关注提示'));
+check('包子曰开关只在特别鸣谢出现一次',
+  settings.split('onBaoziHintToggle').length - 1 === 2);
+check('开源与版本为同款折叠卡片且在检查更新/特别鸣谢之后',
+  settings.includes('<ion-card-title>开源与版本</ion-card-title>') &&
+  settings.indexOf('开源与版本') > settings.indexOf('特别鸣谢') &&
+  settings.indexOf('特别鸣谢') > settings.indexOf('检查更新'));
+
 console.log(`\n设置页落地验证通过：${passed} 条断言`);

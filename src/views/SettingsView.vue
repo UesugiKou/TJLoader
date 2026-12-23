@@ -198,18 +198,6 @@
           <ion-item lines="none" button detail @click="router.push('/tabs/services')">
             <ion-label>校园服务</ion-label>
           </ion-item>
-          <ion-item lines="none">
-            <ion-label class="ion-text-wrap">
-              包子曰关注提示
-              <p>班车页关注「包子曰」公众号提示，可重新开启</p>
-            </ion-label>
-            <ion-toggle
-              slot="end"
-              :checked="baoziHintEnabled"
-              @ionChange="onBaoziHintToggle($event)"
-              aria-label="包子曰关注提示"
-            ></ion-toggle>
-          </ion-item>
         </ion-card-content>
       </ion-card>
 
@@ -299,29 +287,6 @@
       <!-- 原生容器与硬件能力（仅开发模式加载，发布版打包彻底剥离） -->
       <component :is="NativeDebugCard" v-if="isDev && NativeDebugCard" />
 
-      <!-- 开源合规与版本信息 -->
-      <ion-list :inset="true">
-        <ion-list-header class="fold-header" @click="toggleSection('about')">
-          <ion-label>开源与版本</ion-label>
-          <ion-icon class="fold-chevron" :icon="expandedSections.has('about') ? chevronUpOutline : chevronDownOutline"></ion-icon>
-        </ion-list-header>
-        <template v-if="expandedSections.has('about')">
-        <ion-item>
-          <ion-icon :icon="codeSlashOutline" slot="start" color="medium"></ion-icon>
-          <ion-label>
-            <h3>开源协议</h3>
-            <p>GNU General Public License v3.0 (GPLv3)</p>
-          </ion-label>
-        </ion-item>
-        <ion-item>
-          <ion-icon :icon="informationCircleOutline" slot="start" color="medium"></ion-icon>
-          <ion-label>
-            <h3>版本号</h3>
-            <p>{{ APP_DISPLAY_VERSION }}</p>
-          </ion-label>
-        </ion-item>
-        </template>
-      </ion-list>
 
       <!-- 应用内更新检查（E 块）：按构建通道查官网清单，不走 GitHub API（仓库私有）。 -->
       <ion-card>
@@ -355,6 +320,69 @@
               下载更新
             </ion-button>
           </div>
+        </ion-card-content>
+      </ion-card>
+
+      <!-- 特别鸣谢：班车数据来源与包子曰关注提示（二级菜单展开后可重新开启） -->
+      <ion-card>
+        <ion-card-header class="fold-header" @click="toggleSection('credits')">
+          <ion-card-title>特别鸣谢</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('credits') ? chevronUpOutline : chevronDownOutline"></ion-icon>
+        </ion-card-header>
+        <ion-card-content v-if="expandedSections.has('credits')">
+          <ion-item lines="none" button :detail="false" class="log-toggle-item" @click="baoziMenuOpen = !baoziMenuOpen">
+            <ion-label class="ion-text-wrap">
+              包子曰 / 方包子
+              <p>嘉定校区班车时刻表数据来源</p>
+            </ion-label>
+            <ion-icon slot="end" :icon="baoziMenuOpen ? chevronUpOutline : chevronDownOutline"></ion-icon>
+          </ion-item>
+          <div v-if="baoziMenuOpen" class="credits-submenu">
+            <div class="qr-row">
+              <img :src="baoziQrImage" alt="包子曰微信公众号二维码" class="qr-img" />
+              <div class="qr-text">
+                <p><strong>关注「包子曰」微信公众号</strong></p>
+                <p>时刻表更新与乘车点地图在公众号发布。</p>
+                <ion-button size="small" fill="outline" @click="openBaoziArticle">打开原文</ion-button>
+              </div>
+            </div>
+            <ion-item lines="none" class="log-toggle-item">
+              <ion-label class="ion-text-wrap">
+                重新开启关注提示
+                <p>班车页显示关注「包子曰」公众号提示</p>
+              </ion-label>
+              <ion-toggle
+                slot="end"
+                :checked="baoziHintEnabled"
+                @ionChange="onBaoziHintToggle($event)"
+                aria-label="重新开启包子曰关注提示"
+              ></ion-toggle>
+            </ion-item>
+          </div>
+        </ion-card-content>
+      </ion-card>
+
+      <!-- 开源合规与版本信息（设置页最下面，与其它分组同款折叠卡片） -->
+      <ion-card>
+        <ion-card-header class="fold-header" @click="toggleSection('about')">
+          <ion-card-title>开源与版本</ion-card-title>
+          <ion-icon class="fold-chevron" :icon="expandedSections.has('about') ? chevronUpOutline : chevronDownOutline"></ion-icon>
+        </ion-card-header>
+        <ion-card-content v-if="expandedSections.has('about')">
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-icon :icon="codeSlashOutline" slot="start" color="medium"></ion-icon>
+            <ion-label>
+              <h3>开源协议</h3>
+              <p>GNU General Public License v3.0 (GPLv3)</p>
+            </ion-label>
+          </ion-item>
+          <ion-item lines="none" class="log-toggle-item">
+            <ion-icon :icon="informationCircleOutline" slot="start" color="medium"></ion-icon>
+            <ion-label>
+              <h3>版本号</h3>
+              <p>{{ APP_DISPLAY_VERSION }}</p>
+            </ion-label>
+          </ion-item>
         </ion-card-content>
       </ion-card>
 
@@ -431,7 +459,6 @@ import {
   IonCardContent,
   IonButton,
   IonList,
-  IonListHeader,
   IonItem,
   IonLabel,
   IonIcon,
@@ -499,6 +526,7 @@ import {
   type ToggleableTabId,
 } from '@/services/tabVisibility';
 import { openExternalUrl } from '@/services/externalBrowser';
+import baoziQrImage from '@/assets/baoziyue-qr.jpg';
 import { logger } from '@/services/logger';
 import { exportRunLog } from '@/services/logExport';
 import {
@@ -673,6 +701,10 @@ const courseCalendarTitle = ref('TJLoader 课表');
 const examCalendarTitle = ref('TJLoader 考试');
 const cacheOverview = ref<CacheOverviewItem[]>([]);
 const baoziHintEnabled = ref(true);
+const baoziMenuOpen = ref(false);
+const openBaoziArticle = async () => {
+  await openExternalUrl('https://mp.weixin.qq.com/s/DmQemIbf995hr13fmhIlnQ');
+};
 const onBaoziHintToggle = async (event: CustomEvent) => {
   const enabled = Boolean((event.detail as { checked?: boolean }).checked);
   baoziHintEnabled.value = enabled;
@@ -957,6 +989,11 @@ ion-list-header ion-label {
   flex-wrap: wrap;
 }
 
+.credits-submenu { padding: 4px 0 0 8px; }
+.qr-row { display: flex; gap: 14px; align-items: center; padding: 8px 0; }
+.qr-img { width: 104px; height: 104px; object-fit: contain; border-radius: 8px; flex: none; }
+.qr-text p { margin: 0 0 6px; font-size: var(--tj-font-note); color: var(--tj-text-secondary); }
+.qr-text p strong { color: var(--tj-text-primary, inherit); font-size: var(--tj-font-body); }
 .fold-header { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fold-chevron { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 20px; color: var(--tj-text-secondary); }
 </style>
