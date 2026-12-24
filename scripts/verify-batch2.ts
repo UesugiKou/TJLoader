@@ -160,6 +160,8 @@ const campus = read('src/views/CampusServicesView.vue');
 check('校园服务教务入口', campus.includes('showAcademic'));
 check('校园服务班车入口', campus.includes('showShuttle'));
 check('校园服务单页折叠结构', campus.includes('应用内功能') && campus.includes('网址导航') && campus.includes('服务导航') && !campus.includes('handleSectionChange'));
+check('服务导航分段不溢出', campus.includes('width: calc(100% - 32px)') && campus.includes('.catalog-segment ion-segment-button'));
+check('服务条目描述不裁切', campus.includes('--min-height: auto') && campus.includes('text-overflow: clip'));
 check('教务查询无全校课表页签', !read('src/components/campus/AcademicModal.vue').includes('全校课表'));
 check('设置缓存无全校课表行', !read('src/services/dataCache.ts').includes('全校课表'));
 const shuttleModal = read('src/components/campus/ShuttleModal.vue');

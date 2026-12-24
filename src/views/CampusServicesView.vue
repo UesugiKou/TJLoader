@@ -461,7 +461,17 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   color: var(--tj-text-muted);
 }
 .catalog-segment {
+  /* ion-segment 默认 width:100%，再加左右 margin 会右端溢出被裁 */
+  width: calc(100% - 32px);
   margin: 4px 16px 0;
+  box-sizing: border-box;
+}
+.catalog-segment ion-segment-button {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.catalog-segment ion-label {
+  white-space: nowrap;
 }
 .section-note {
   font-size: var(--tj-font-caption);
@@ -473,10 +483,15 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
 .service-item {
   --padding-top: 10px;
   --padding-bottom: 10px;
+  --min-height: auto;
+  align-items: flex-start;
 }
 
 .service-label {
   white-space: normal;
+  overflow: visible;
+  margin-top: 2px;
+  margin-bottom: 2px;
 }
 
 .service-title-row {
@@ -508,6 +523,8 @@ const openCatalogEntry = async (entry: ServiceCatalogEntry) => {
   line-height: 1.5;
   color: var(--tj-text-secondary);
   white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .service-domain {
