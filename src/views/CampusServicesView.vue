@@ -200,6 +200,7 @@
 
 
       <ion-toast
+        position-anchor="tj-tab-bar"
         :is-open="showToast"
         :message="toastMessage"
         :duration="2500"

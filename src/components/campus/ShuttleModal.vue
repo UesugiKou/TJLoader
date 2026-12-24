@@ -140,6 +140,7 @@
       <p v-if="!visibleGroups.length" class="hint">当前筛选下无班车线路。</p>
       <p class="hint">数据 {{ SHUTTLE_DATA_VERSION }}，寒暑假另行安排，以学校通知为准。展开线路点班次可置顶到课表页（倒计时 + 提前 10 分钟提醒）。</p>
       <ion-toast
+        position-anchor="tj-tab-bar"
         :is-open="showToast"
         :message="toastMessage"
         :duration="3000"

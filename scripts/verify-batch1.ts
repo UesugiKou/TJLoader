@@ -101,4 +101,21 @@ check('图书馆置顶接线', library.includes('togglePinnedLibraryArea'));
 const campus = read('src/views/CampusServicesView.vue');
 check('校园服务校历卡', campus.includes('SchoolCalendarCard') && read('src/components/SchoolCalendarCard.vue').includes('upcomingCalendarEvents'));
 
+/* toast 锚定 tab bar 上方，不挡底部选项卡（2026-12-24 真机） */
+check('tab bar 有锚点 id', tabs.includes('<ion-tab-bar id="tj-tab-bar"'));
+for (const rel of [
+  'src/views/TabsPage.vue',
+  'src/views/ScheduleView.vue',
+  'src/views/CanvasView.vue',
+  'src/views/SettingsView.vue',
+  'src/views/CampusServicesView.vue',
+  'src/components/campus/LibrarySpaceModal.vue',
+  'src/components/campus/ShuttleModal.vue',
+]) {
+  const src = read(rel);
+  const toasts = (src.match(/<ion-toast/g) ?? []).length;
+  const anchored = (src.match(/position-anchor="tj-tab-bar"/g) ?? []).length;
+  check(`toast 锚定 tab bar：${rel}`, toasts > 0 && anchored === toasts);
+}
+
 console.log(`\nbatch1 全部 ${passed} 条断言通过`);

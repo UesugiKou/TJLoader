@@ -7,7 +7,7 @@
            给 tab-button 注入 _getTabState（getTabs 只递归 children>1 的节点），
            <template v-for> 的单子 Fragment 不会被注册，点击无响应
            （2026-12-21 真机 bug：只有静态按钮能点）。 -->
-      <ion-tab-bar slot="bottom">
+      <ion-tab-bar id="tj-tab-bar" slot="bottom">
         <ion-tab-button
           v-if="tabVisibility.schedule"
           tab="schedule"
@@ -76,6 +76,7 @@
     </ion-tabs>
 
     <ion-toast
+      position-anchor="tj-tab-bar"
       :is-open="showSyncToast"
       :message="syncToastMessage"
       :duration="6000"
