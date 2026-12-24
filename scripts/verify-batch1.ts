@@ -96,6 +96,15 @@ const update = read('src/services/updateCheck.ts');
 check('更新检查按偏好渠道', update.includes('getUpdateChannelPref()'));
 const classrooms = read('src/views/ClassroomsView.vue');
 check('空教室收藏接线', classrooms.includes('toggleFavoriteBuilding'));
+/* 成绩页其他工具折叠 + 空教室缓存优先（2026-12-24） */
+const gradesView = read('src/views/GradesView.vue');
+check('成绩页其他工具默认折叠', gradesView.includes('其他工具') && gradesView.includes('const showOtherTools = ref(false)') && !gradesView.includes('academic-entry-card') && !gradesView.includes('gpa-collapse-card'));
+check('其他工具含教务查询与 GPA 入口', gradesView.includes('showAcademic = true') && gradesView.includes('showGpaCalculator = !showGpaCalculator'));
+const campusStore = read('src/stores/campusService.ts');
+check('空教室任意年龄缓存秒开', campusStore.includes('任意年龄的按周缓存都先上屏') && !campusStore.includes('sameDay(hit.updatedAt'));
+check('空教室预取下一周', campusStore.includes('prefetchNextWeek') && campusStore.includes('cacheOnly'));
+const campusSync = read('src/services/campusSync.ts');
+check('空教室分页并行', campusSync.includes('其余页并行（并发 4）') && campusSync.includes('const pageSize = 500'));
 const library = read('src/components/campus/LibrarySpaceModal.vue');
 check('图书馆置顶接线', library.includes('togglePinnedLibraryArea'));
 const campus = read('src/views/CampusServicesView.vue');

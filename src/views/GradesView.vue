@@ -90,33 +90,37 @@
           </ion-card-content>
         </ion-card>
 
-        <!-- 教务查询入口（劳动学时/培养方案/选课只读，不依赖校园服务页） -->
-        <ion-card class="academic-entry-card">
-          <ion-card-content>
-            <ion-item lines="none" button detail @click="showAcademic = true">
-              <ion-label>
-                教务查询
-                <p>劳动学时、培养方案进度、选课追踪</p>
-              </ion-label>
-            </ion-item>
-          </ion-card-content>
-        </ion-card>
-
-        <!-- 功能 4：GPA 计算器（默认折叠，点开才展开） -->
-        <ion-card class="gpa-collapse-card">
-          <ion-card-content>
-            <ion-item lines="none" button :detail="false" @click="showGpaCalculator = !showGpaCalculator">
-              <ion-label>GPA 计算器</ion-label>
-              <ion-icon slot="end" :icon="showGpaCalculator ? chevronUpOutline : chevronDownOutline"></ion-icon>
-            </ion-item>
+        <!-- 其他工具：教务查询 + GPA 计算器折叠为紧凑一行，默认收起不占首屏 -->
+        <div class="other-tools">
+          <button type="button" class="other-tools-toggle" @click="showOtherTools = !showOtherTools">
+            <span>其他工具</span>
+            <span class="other-tools-hint">教务查询 · GPA 计算器</span>
+            <ion-icon :icon="showOtherTools ? chevronUpOutline : chevronDownOutline"></ion-icon>
+          </button>
+          <template v-if="showOtherTools">
+            <div class="other-tools-row">
+              <button type="button" class="other-tool-entry" @click="showAcademic = true">
+                <span class="other-tool-name">教务查询</span>
+                <span class="other-tool-desc">劳动学时、培养方案、选课追踪</span>
+              </button>
+              <button
+                type="button"
+                class="other-tool-entry"
+                :class="{ active: showGpaCalculator }"
+                @click="showGpaCalculator = !showGpaCalculator"
+              >
+                <span class="other-tool-name">GPA 计算器</span>
+                <span class="other-tool-desc">按目标绩点反推所需成绩</span>
+              </button>
+            </div>
             <gpa-calculator
               v-if="showGpaCalculator"
               :current-gpa="summary.gpa"
               :total-credits="summary.totalCredits"
               :courses="gradesStore.grades"
             />
-          </ion-card-content>
-        </ion-card>
+          </template>
+        </div>
 
         <!-- 筛选与排序控制区 -->
         <div class="controls-panel">
@@ -330,6 +334,7 @@ const gradesStore = useGradesStore();
 const sortBy = ref<GradeSortKey>('serial');
 const showFilterPanel = ref(false);
 const showAcademic = ref(false);
+const showOtherTools = ref(false);
 const showGpaCalculator = ref(false);
 const filterSelection = ref<GradeFilterSelection>(emptyGradeFilterSelection());
 
@@ -577,6 +582,84 @@ const handlePullRefresh = async (event: CustomEvent) => {
   color: var(--tj-overview-text);
   border-radius: 14px;
   box-shadow: var(--tj-shadow-card);
+}
+
+/* 其他工具：单行折叠，展开后两列小入口 */
+.other-tools {
+  margin: 0 14px 10px;
+  background: var(--tj-surface-card);
+  border-radius: 12px;
+  box-shadow: var(--tj-shadow-card);
+  overflow: hidden;
+}
+
+.other-tools-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  font-size: var(--tj-font-body-sm);
+  font-weight: 600;
+  color: var(--tj-text-primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.other-tools-hint {
+  font-size: var(--tj-font-caption);
+  font-weight: 400;
+  color: var(--tj-text-muted);
+}
+
+.other-tools-toggle ion-icon {
+  margin-left: auto;
+  color: var(--tj-text-muted);
+}
+
+.other-tools-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.other-tool-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--tj-border-subtle);
+  border-radius: 10px;
+  background: var(--tj-surface-subtle);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  text-align: left;
+}
+
+.other-tool-entry.active {
+  border-color: transparent;
+  background: var(--tj-primary-soft-bg);
+}
+
+.other-tool-name {
+  font-size: var(--tj-font-body-sm);
+  font-weight: 600;
+  color: var(--tj-text-primary);
+}
+
+.other-tool-desc {
+  font-size: var(--tj-font-caption);
+  color: var(--tj-text-muted);
+}
+
+.other-tools :deep(.gpa-calculator-card) {
+  margin: 0 12px 12px;
+  box-shadow: none;
+  border: 1px solid var(--tj-border-subtle);
 }
 
 .overview-grid {

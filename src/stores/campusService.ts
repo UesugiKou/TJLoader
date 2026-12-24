@@ -21,10 +21,8 @@ const CACHE_KEY_CLASSROOMS_UPDATED = 'cached_classrooms_updated_at';
 /** 空教室按周缓存：{ [week]: { data, updatedAt } }，当日优先读缓存秒开。 */
 const CACHE_KEY_CLASSROOMS_BY_WEEK = 'cached_classrooms_by_week';
 interface ClassroomWeekCache { data: EmptyClassroom[]; updatedAt: number }
-function sameDay(a: number, b: number): boolean {
-  const da = new Date(a); const db = new Date(b);
-  return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
-}
+/** 空教室刷新去重：同周同模式并发只发一次请求（后台刷新/预取/手动互不重复）。 */
+const classroomRefreshInflight = new Map<string, Promise<void>>();
 
 function formatParseError(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) {
@@ -269,8 +267,12 @@ export const useCampusServiceStore = defineStore('campusService', {
     },
 
     /**
-     * 加载空教室（按周缓存：当日缓存优先秒开，后台静默刷新；
-     * forceRefresh 为手动刷新，跳过缓存直接拉取）。
+     * 加载空教室（缓存优先秒开 + 后台静默刷新）：
+     * - 任意年龄的按周缓存都先上屏（旧版只认当日缓存，跨天首开必等网络全程）；
+     *   超过 10 分钟后台刷新，失败保留缓存不报错。
+     * - 无按周缓存时回退扁平缓存先上屏（周次匹配或未指定周），再后台刷新。
+     * - forceRefresh 为手动刷新：保留现有列表、等新数据回来替换。
+     * - 成功后预取下一周进缓存（切周秒开），预取不改当前显示。
      */
     async loadClassrooms(forceRefresh = false, week?: number) {
       const targetWeek =
@@ -279,34 +281,53 @@ export const useCampusServiceStore = defineStore('campusService', {
           : typeof this.selectedWeek === 'number'
             ? this.selectedWeek
             : undefined;
-      if (!forceRefresh && targetWeek) {
+      if (!forceRefresh) {
         const byWeek =
           (await StorageService.get<Record<string, ClassroomWeekCache>>(
             CACHE_KEY_CLASSROOMS_BY_WEEK
           )) ?? {};
-        const hit = byWeek[String(targetWeek)];
-        if (hit && Array.isArray(hit.data) && sameDay(hit.updatedAt, Date.now())) {
+        const hit = targetWeek ? byWeek[String(targetWeek)] : undefined;
+        if (hit && Array.isArray(hit.data) && hit.data.length) {
           this.classrooms = hit.data;
           this.classroomsLastUpdatedAt = hit.updatedAt;
           this.classroomsError = null;
-          // 后台刷新（10 分钟内不重复），失败保留缓存不报错。
           if (Date.now() - hit.updatedAt > 10 * 60 * 1000) {
-            void this.refreshClassrooms(targetWeek).catch(() => undefined);
+            void this.refreshClassrooms(targetWeek)
+              .then(() => this.prefetchNextWeek(targetWeek))
+              .catch(() => undefined);
+          } else {
+            void this.prefetchNextWeek(targetWeek);
           }
+          return;
+        }
+        // 无按周缓存：扁平缓存周次匹配时先上屏，后台刷新替换。
+        const flat = await StorageService.get<EmptyClassroom[]>(CACHE_KEY_CLASSROOMS);
+        const flatWeek = Array.isArray(flat)
+          ? flat.find((c) => typeof c.week === 'number')?.week
+          : undefined;
+        if (Array.isArray(flat) && flat.length && (!targetWeek || flatWeek === targetWeek)) {
+          this.classrooms = flat;
+          this.classroomsError = null;
+          void this.refreshClassrooms(targetWeek)
+            .then(() => this.prefetchNextWeek(targetWeek))
+            .catch(() => undefined);
           return;
         }
       }
       this.isLoadingClassrooms = true;
-      this.classroomsError = null;
       try {
         await this.refreshClassrooms(targetWeek);
+        this.classroomsError = null;
+        void this.prefetchNextWeek(targetWeek);
       } catch (err) {
-        // 拉取失败时回退任意已有缓存，避免空态。
-        const cached = await StorageService.get<EmptyClassroom[]>(CACHE_KEY_CLASSROOMS);
-        if (Array.isArray(cached) && cached.length) {
-          this.classrooms = cached;
-        } else {
-          this.classroomsError = formatParseError(err, '空闲教室解析失败，请稍后重试。');
+        // 拉取失败时回退任意已有缓存，避免空态；已有列表则保留不报错。
+        if (!this.classrooms.length) {
+          const cached = await StorageService.get<EmptyClassroom[]>(CACHE_KEY_CLASSROOMS);
+          if (Array.isArray(cached) && cached.length) {
+            this.classrooms = cached;
+          } else {
+            this.classroomsError = formatParseError(err, '空闲教室解析失败，请稍后重试。');
+          }
         }
         console.error('[CampusServiceStore] loadClassrooms error:', err);
       } finally {
@@ -314,19 +335,47 @@ export const useCampusServiceStore = defineStore('campusService', {
       }
     },
 
-    async refreshClassrooms(week?: number) {
-      const parser = parserRegistry.getActiveParser();
-      if (parser.id === 'tongji-1-parser') {
-        const result = await CampusSyncService.fetchClassrooms(week);
-        await this.saveClassrooms(result, week);
-        return;
+    /** 预取下一周到按周缓存（缺失或超过 1 天才拉），不改当前显示、失败静默。 */
+    async prefetchNextWeek(week?: number) {
+      if (!week || week >= 18) return;
+      const next = week + 1;
+      try {
+        const byWeek =
+          (await StorageService.get<Record<string, ClassroomWeekCache>>(
+            CACHE_KEY_CLASSROOMS_BY_WEEK
+          )) ?? {};
+        const hit = byWeek[String(next)];
+        if (hit && Date.now() - hit.updatedAt < 24 * 60 * 60 * 1000) return;
+        await this.refreshClassrooms(next, true);
+      } catch {
+        // 预取失败静默，下次进入再试。
       }
-      if (import.meta.env.DEV && parser.parseClassrooms) {
-        const result = await parser.parseClassrooms('');
-        await this.saveClassrooms(result, week);
-        return;
+    },
+
+    async refreshClassrooms(week?: number, cacheOnly = false) {
+      const key = `${week ?? 'current'}:${cacheOnly ? 'cache' : 'show'}`;
+      const inflight = classroomRefreshInflight.get(key);
+      if (inflight) return inflight;
+      const task = (async () => {
+        const parser = parserRegistry.getActiveParser();
+        if (parser.id === 'tongji-1-parser') {
+          const result = await CampusSyncService.fetchClassrooms(week);
+          await this.saveClassrooms(result, week, cacheOnly);
+          return;
+        }
+        if (import.meta.env.DEV && parser.parseClassrooms) {
+          const result = await parser.parseClassrooms('');
+          await this.saveClassrooms(result, week, cacheOnly);
+          return;
+        }
+        if (!cacheOnly) this.classrooms = [];
+      })();
+      classroomRefreshInflight.set(key, task);
+      try {
+        await task;
+      } finally {
+        classroomRefreshInflight.delete(key);
       }
-      this.classrooms = [];
     },
 
     async saveExams(exams: ExamSchedule[], term?: string) {
@@ -370,21 +419,26 @@ export const useCampusServiceStore = defineStore('campusService', {
       ]);
     },
 
-    async saveClassrooms(classrooms: EmptyClassroom[], week?: number) {
-      this.classrooms = classrooms;
-      this.classroomsError = null;
-      this.classroomsLastUpdatedAt = Date.now();
-      const writes: Promise<void>[] = [
-        StorageService.set(CACHE_KEY_CLASSROOMS, classrooms),
-        StorageService.set(CACHE_KEY_CLASSROOMS_UPDATED, this.classroomsLastUpdatedAt),
-      ];
+    async saveClassrooms(classrooms: EmptyClassroom[], week?: number, cacheOnly = false) {
+      const now = Date.now();
+      if (!cacheOnly) {
+        this.classrooms = classrooms;
+        this.classroomsError = null;
+        this.classroomsLastUpdatedAt = now;
+      }
+      const writes: Promise<void>[] = cacheOnly
+        ? []
+        : [
+            StorageService.set(CACHE_KEY_CLASSROOMS, classrooms),
+            StorageService.set(CACHE_KEY_CLASSROOMS_UPDATED, now),
+          ];
       const cacheWeek = week ?? classrooms.find((c) => typeof c.week === 'number')?.week;
       if (cacheWeek) {
         const byWeek =
           (await StorageService.get<Record<string, ClassroomWeekCache>>(
             CACHE_KEY_CLASSROOMS_BY_WEEK
           )) ?? {};
-        byWeek[String(cacheWeek)] = { data: classrooms, updatedAt: this.classroomsLastUpdatedAt };
+        byWeek[String(cacheWeek)] = { data: classrooms, updatedAt: now };
         // 只保留最近 4 周缓存，控制体积。
         const keys = Object.keys(byWeek).sort((a, b) => Number(b) - Number(a));
         for (const k of keys.slice(4)) delete byWeek[k];

@@ -604,43 +604,65 @@ export class CampusSyncService {
           ? currentWeekNumber(termInfo.termStartDate)
           : 1;
     const url = `${TONGJI1_ENDPOINTS.baseUrl}${TONGJI1_ENDPOINTS.classroomUsageReportApi}`;
-    const pageSize = 200;
+    const pageSize = 500;
     const maxPages = 30;
-    const classrooms: EmptyClassroom[] = [];
     let pageTotal: number | undefined;
-    try {
-      for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-        const res = await this.postWithApiSessionRetry(url, {
-          pageNum_: pageNum,
-          pageSize_: pageSize,
-          calendarId: termInfo.calendarId,
-          campus: '',
-          towerCode: '',
-          weekAt: String(queryWeek),
-          weekDayList: [],
-          timeStart: '',
-          timeEnd: '',
-          conditionValue: '',
-        });
-        recordSyncDiag(
-          'fetch-教室',
-          `POST ${url} week=${queryWeek} page=${pageNum} -> status=${res.status} ${describeSyncPayload(res.data, res.status)}`
+    const fetchPage = async (pageNum: number): Promise<EmptyClassroom[]> => {
+      const res = await this.postWithApiSessionRetry(url, {
+        pageNum_: pageNum,
+        pageSize_: pageSize,
+        calendarId: termInfo.calendarId,
+        campus: '',
+        towerCode: '',
+        weekAt: String(queryWeek),
+        weekDayList: [],
+        timeStart: '',
+        timeEnd: '',
+        conditionValue: '',
+      });
+      recordSyncDiag(
+        'fetch-教室',
+        `POST ${url} week=${queryWeek} page=${pageNum} -> status=${res.status} ${describeSyncPayload(res.data, res.status)}`
+      );
+      if (res.status !== 200) {
+        const serverMsg = extractServerErrorMessage(res.data);
+        throw new Error(
+          `教室接口返回异常状态码 (${res.status})${serverMsg ? `：${serverMsg}` : ''}`
         );
-        if (res.status !== 200) {
-          const serverMsg = extractServerErrorMessage(res.data);
-          throw new Error(
-            `教室接口返回异常状态码 (${res.status})${serverMsg ? `：${serverMsg}` : ''}`
-          );
-        }
-        const pageRooms = await parser.parseClassrooms(res.data);
-        if (pageTotal === undefined) {
-          pageTotal = pageRooms.find((c) => typeof c.pageTotal === 'number')?.pageTotal;
-        }
-        classrooms.push(...pageRooms);
-        if (pageRooms.length === 0) break;
-        if (pageTotal !== undefined && classrooms.length >= pageTotal) break;
-        if (pageRooms.length < pageSize && pageTotal === undefined) break;
       }
+      return parser.parseClassrooms(res.data);
+    };
+    try {
+      // 先拉第 1 页拿到总数，其余页并行（并发 4）——旧版 200/页串行逐页等。
+      const first = await fetchPage(1);
+      pageTotal = first.find((c) => typeof c.pageTotal === 'number')?.pageTotal;
+      const pages: EmptyClassroom[][] = [first];
+      if (first.length >= pageSize && (pageTotal === undefined || first.length < pageTotal)) {
+        const totalPages = Math.min(
+          maxPages,
+          pageTotal !== undefined ? Math.ceil(pageTotal / pageSize) : maxPages
+        );
+        const rest: number[] = [];
+        for (let p = 2; p <= totalPages; p++) rest.push(p);
+        const results = new Map<number, EmptyClassroom[]>();
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < rest.length) {
+            const p = rest[cursor++];
+            // 总数未知时，任一页返回不满页即视为末页，后续页不再拉。
+            if (pageTotal === undefined && [...results.values()].some((r) => r.length < pageSize)) return;
+            results.set(p, await fetchPage(p));
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, rest.length) }, worker));
+        for (const p of rest) {
+          const rooms = results.get(p);
+          if (!rooms) break;
+          pages.push(rooms);
+          if (rooms.length < pageSize) break;
+        }
+      }
+      const classrooms = pages.flat();
       recordSyncDiag(
         'parse-教室',
         `week=${queryWeek} classrooms=${classrooms.length} total=${pageTotal ?? '未知'}`

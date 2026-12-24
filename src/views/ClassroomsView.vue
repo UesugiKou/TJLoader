@@ -159,7 +159,8 @@
       <!-- 教室卡片列表 -->
       <div v-if="campusStore.filteredClassrooms.length === 0" class="empty-state">
         <ion-icon :icon="schoolOutline" class="empty-icon"></ion-icon>
-        <p v-if="campusStore.classroomsError">教室数据同步失败：{{ campusStore.classroomsError }}</p>
+        <p v-if="campusStore.isLoadingClassrooms">正在加载教室数据…</p>
+        <p v-else-if="campusStore.classroomsError">教室数据同步失败：{{ campusStore.classroomsError }}</p>
         <p v-else>当前筛选条件下暂无教室数据</p>
       </div>
 
@@ -360,8 +361,12 @@ const onWeekChange = async (ev: CustomEvent) => {
   const v = ev.detail.value;
   const week = v === 'all' ? 'all' : Number(v);
   campusStore.setWeekFilter(week);
-  // 服务端按单周查询：切周即按该周重拉（“全部周次”拉当前周）。
-  await campusStore.loadClassrooms(false, week === 'all' ? undefined : week);
+  // 服务端按单周查询：切周即按该周加载（缓存优先）；“全部周次”按当前周走缓存。
+  const current = Math.min(
+    Math.max(currentWeekNumber(scheduleStore.termStartDate, new Date()), 1),
+    scheduleStore.totalWeeks
+  );
+  await campusStore.loadClassrooms(false, week === 'all' ? current : week);
 };
 
 const selectWeekday = (day: number | 'all') => {
